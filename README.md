@@ -550,6 +550,15 @@ the tools against the CLI's command tree (`spec/cli-commands.txt`, read from
 the CLI's help with `node scripts/cli-commands.mjs <agentry>`), so a command
 the CLI gains is given a tool or a row here before the server ships.
 
+`agentry acp <ref>` is not a tool by design. It serves one QuickAgent over the
+Agent Client Protocol on stdin and stdout to an editor or an orchestrating
+agent that launches it, so it is a server a client starts, not a command that
+returns. An agent that already has this server uses `agentry_run` or the
+`agentry_session_*` tools instead, and a person points an ACP client at
+`agentry acp <ref>` themselves. An ACP client is asked before any run starts:
+the run's plan and consent reach it as a permission request, and a client that
+cannot show it, declines it or does not answer starts no run.
+
 | Command                             | Why it stays in a terminal                                                                                                                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agentry acp`                       | is the Agent Client Protocol server itself, which a host starts directly instead of this one                                                                                                                          |
