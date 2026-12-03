@@ -162,6 +162,13 @@ envelope's `deliverables` lists each one, and a
 `withheld` entry is a file that no longer matches what the run wrote. Pass
 `deliverTo` with a folder the person chose to have a copy made there too.
 
+`agentry acp <ref>` is not one of these tools. It serves one QuickAgent over
+the Agent Client Protocol to an editor or agent that launches it, and that
+client is asked before any run starts. With this server, use `agentry_run` or
+the `agentry_session_*` tools; never start `agentry acp` yourself. A person
+who wants a QuickAgent in an ACP client points that client at `agentry acp
+<ref>` themselves.
+
 ## Saved models
 
 A computer keeps up to 10 saved models, each a provider (a key, a model
