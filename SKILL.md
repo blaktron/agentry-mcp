@@ -314,6 +314,16 @@ this server stops. Then:
   with `exitClass`, the receipts and the deliverables, a failure class as a
   tool error. Poll it while the person waits; tell them what the narration
   says. Without an id it lists every run on record.
+- `agentry_run_show` reads what a finished run did, from the receipts it kept
+  (CLI v0.7.65 or later): give `id` for a run this server started, or `run`
+  for any other (a run folder's path, or a run's id or folder name under
+  `dir`). It returns the CLI's report: the run's status and timing, each model
+  request with its tokens and tool calls, per-tool totals, repeated calls, how
+  the context grew, and `unavailable`, what could not be read. A run of the
+  Agentry harness is shown in full, another harness's as far as its events
+  go. It changes nothing and refuses a run still under way (follow that with
+  `agentry_run_status`). Writing a run's transcript into its folder stays in
+  the terminal: `agentry runs show RUN --transcript`.
 - `agentry_run_cancel` with the id stops the run the way Ctrl-C would and
   returns it as status does. Cancel only when the person asks.
 - A run reported `lost` ended with no result the server can find: say so and
