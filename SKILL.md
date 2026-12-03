@@ -272,7 +272,7 @@ in, and never ask for a token. The agent starts without the server until
 then, and takes it at its next turn once the person has signed in.
 
 A roster entry's `state` in `agentry_agent_show` says what it waits for (CLI
-v0.6.173 or later). `pending` was switched since the agent's segment started
+v0.6.159 or later). `pending` was switched since the agent's segment started
 and applies at its next turn. `installing` is a server that is on and not
 installed yet: the agent runs without it meanwhile, so wait, look again, and
 send a turn once the entry reads `pending`. `failed` is a server that could
