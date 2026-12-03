@@ -270,6 +270,15 @@ own connection (CLI v0.7.53 or later). When `agentry_agent_show` lists it
 terminal; it opens the vendor's consent in their browser. Never try to sign
 in, and never ask for a token. The agent starts without the server until
 then, and takes it at its next turn once the person has signed in.
+
+A roster entry's `state` in `agentry_agent_show` says what it waits for (CLI
+v0.6.173 or later). `pending` was switched since the agent's segment started
+and applies at its next turn. `installing` is a server that is on and not
+installed yet: the agent runs without it meanwhile, so wait, look again, and
+send a turn once the entry reads `pending`. `failed` is a server that could
+not be installed or started; its `reason` says why, so tell the person, and
+the agent keeps running without it. `agentry_agent_grant` with `on: true` on
+the failed entry (or off, then on) installs it again.
 Removing the connection (`agentry agent connect <name> --remove`) also stays
 in a terminal.
 
