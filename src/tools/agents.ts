@@ -84,7 +84,7 @@ export function registerAgentTools(d: Driver): void {
         "started and applies at the next turn; `installing` is a server that is on and not installed yet, so " +
         "the agent runs without it until the install ends and the entry turns `pending` (wait, then send a " +
         "turn); `failed` is a server that could not be installed or started, with `reason` saying why, and " +
-        "the agent runs without it until agentry_agent_grant switches it on again (CLI v0.6.173 or later).",
+        "the agent runs without it until agentry_agent_grant switches it on again (CLI v0.6.159 or later).",
       inputSchema: {
         name,
         on,

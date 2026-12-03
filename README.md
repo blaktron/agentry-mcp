@@ -402,7 +402,7 @@ that signs in by OAuth uses the person's own connection (CLI v0.7.53 or
 later): until they make it in a terminal with `agentry agent connect <name>`,
 `agentry_agent_show` lists the server `needs-sign-in` and the agent starts
 without it. No tool makes or removes that connection. A roster entry's
-`state` says what it waits for (CLI v0.6.173 or later): `pending` applies at
+`state` says what it waits for (CLI v0.6.159 or later): `pending` applies at
 the agent's next turn; `installing` is a server still being installed, which
 the agent runs without until it turns `pending`; `failed` is a server that
 could not be installed or started, with `reason` saying why, and switching
