@@ -4,10 +4,12 @@
  * receives `extra` (the progress token, the notification sender).
  */
 
+import { resolve } from "node:path";
+
 import { z } from "zod";
 
 import { guard, type Driver } from "../driver.js";
-import { ArgumentError } from "../argv.js";
+import { ArgumentError, flag, value } from "../argv.js";
 import { runOutcome, toolJSON, toolText } from "../envelope.js";
 import { DEFAULT_RUN_TIMEOUT_SECONDS, decorateRun, run, setup, validate } from "../run.js";
 import type { RunStatus } from "../runs.js";
@@ -351,6 +353,50 @@ export function registerRunTools(d: Driver): void {
 
   registerTool(
     d.server,
+    "agentry_run_show",
+    {
+      description:
+        "Read what a finished run did, from the receipts it kept, with the installed agentry CLI (`agentry runs show " +
+        "--json`; CLI v0.7.65 or later). Returns the CLI's JSON report (`agentry: run-report/v1`): `run` (its " +
+        "folder, id, QuickAgent, status, exit class and what it means, whether a retry is likely to help, start, end " +
+        "and wall time, harness, model), `requests` (each model request: its timing, input, cached and output " +
+        "tokens, context size, and the tool calls it made), `tools` (per tool: calls, failures, time and result " +
+        "bytes), `repeats` (the same call made again), `reasoning`, `conversation` (how its context grew and what " +
+        "filled it), `summaries` and `notices`, `ending`, and `unavailable`, what could not be read and why. A run " +
+        "made with the Agentry harness is shown in full; another harness's run is shown as far as its events go, " +
+        "and `unavailable` says what is missing. Everything in it was read from receipts that were masked for " +
+        "secrets when the run wrote them. Nothing is run or changed. Give `id` for a run this server started " +
+        "(agentry_run, agentry_run_status), or `run` for any other: a run folder's path, or a run's id or folder " +
+        "name under `dir` (the output directory, ./agentry-out by default). A run still under way is not shown " +
+        "(agentry_run_status follows it), and a run that was stopped before it wrote its result has nothing to show. " +
+        "Writing a run's transcript into its folder stays in the terminal: `agentry runs show RUN --transcript`.",
+      inputSchema: {
+        id: z
+          .string()
+          .optional()
+          .describe(
+            "A run this server started, by the id agentry_run or agentry_run_status gave; its output folder is shown. Give this or run, not both.",
+          ),
+        run: z
+          .string()
+          .optional()
+          .describe(
+            "Any other finished run, as the CLI takes it: a run folder's path, or a run's id (whole, or its first 4 or more characters when they name one run) or folder name under dir. Give this or id, not both.",
+          ),
+        dir: z
+          .string()
+          .optional()
+          .describe(
+            "With run: the output directory to look the run up in; ./agentry-out under the CLI's working folder when omitted.",
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (a) => guard("agentry_run_show", () => runShow(d, a)),
+  );
+
+  registerTool(
+    d.server,
     "agentry_run_cancel",
     {
       description:
@@ -411,6 +457,49 @@ export function registerRunTools(d: Driver): void {
 
 function noSuchRun(id: string): string {
   return `no run ${JSON.stringify(id)} is on record here; agentry_run_status without an id lists the runs this server started`;
+}
+
+const SHOW_NEEDS_CLI =
+  "this agentry CLI has no `runs show` command; update the CLI to v0.7.65 or later " +
+  "(https://secureagentry.net/download); the server never updates it for you";
+
+async function runShow(
+  d: Driver,
+  a: { id?: string; run?: string; dir?: string },
+): Promise<ReturnType<typeof toolJSON>> {
+  const given = (v: string | undefined) => v !== undefined && v.trim() !== "";
+  if (given(a.id) === given(a.run))
+    throw new ArgumentError(
+      given(a.id)
+        ? "give either id (a run this server started) or run (any other finished run), not both"
+        : "give id (a run this server started) or run (a run folder, or a run's id or folder name under dir)",
+    );
+  if (given(a.id) && given(a.dir))
+    throw new ArgumentError("dir goes with run; a run given by id is shown from its own folder");
+  const argv = ["runs", "show"];
+  if (given(a.id)) {
+    const id = a.id as string;
+    const s = await d.runs.status(id);
+    if (!s) throw new ArgumentError(noSuchRun(id));
+    if (s.record.state === "running")
+      throw new ArgumentError(
+        `run ${id} is still running; agentry_run_status follows it, and it can be shown once it ends`,
+      );
+    if (!s.record.outDir)
+      throw new ArgumentError(
+        `run ${id} has no output folder on record, so there is nothing to show; give its folder as run`,
+      );
+    argv.push(resolve(d.cwd ?? process.cwd(), s.record.outDir));
+  } else {
+    argv.push(value("run", a.run as string));
+    flag(argv, "dir", a.dir);
+  }
+  argv.push("--json");
+  const r = await d.run("agentry_run_show", argv);
+  const said = (r.content[0] as { text?: string } | undefined)?.text ?? "";
+  if (r.isError && /unknown command "(show|runs)" for "agentry( runs)?"/.test(said))
+    throw new ArgumentError(SHOW_NEEDS_CLI);
+  return r;
 }
 
 async function runStatus(d: Driver, id: string | undefined): Promise<ReturnType<typeof toolJSON>> {

@@ -69,6 +69,8 @@
 #   FAKE_NO_MANAGED    set to make `managed show --help` print the root's help (a CLI before managed settings)
 #   FAKE_MANAGED_REFUSED  `managed show` prints its document and exits 11 with this reason on stderr (no run may start)
 #   FAKE_MANAGED_REFRESH_FAIL  `managed refresh` exits 2 with this on stderr
+#   FAKE_NO_RUNS_SHOW  `runs show` is unknown, as cobra answers on a CLI before it (the message on stderr, exit 1)
+#   FAKE_RUNS_SHOW_FAIL  `runs show` prints nothing and exits 2 with this on stderr
 #   FAKE_LOCKED        `setup` and `agent configure` are refused with this sentence on stderr (exit 11), as for a locked managed setting
 #   FAKE_SCHEDULE_HELD  the schedule list and show print this as `held`, and `run.unsafeMode` true
 set -u
@@ -231,6 +233,11 @@ if [ "${1:-}" = "runhost" ]; then
   exit 0
 fi
 case "$1" in
+  runs)
+    [ "${2:-}" = "show" ] || { echo "fake: runs ${2:-}" >&2; exit 2; }
+    [ -n "${FAKE_NO_RUNS_SHOW:-}" ] && { echo 'Error: unknown command "show" for "agentry runs"' >&2; exit 1; }
+    [ -n "${FAKE_RUNS_SHOW_FAIL:-}" ] && { echo "$FAKE_RUNS_SHOW_FAIL" >&2; exit 2; }
+    echo '{"agentry":"run-report/v1","run":{"dir":"'"${3:-}"'","runId":"4f2c9a1e77b04d21","ref":"acme/widget@1.0.0","status":"ok","exitCode":0,"exitClass":"ok","retryLikelyHelps":false,"harness":"agentry-harness","model":"m"},"requests":[{"n":1,"inputTokens":10,"cachedInputTokens":0,"cacheWriteInputTokens":0,"cacheReported":true,"outputTokens":5,"contextTokens":10}],"tools":[],"summaries":[],"notices":[],"ending":{"turns":1},"unavailable":[]}' ;;
   managed)
     case "${2:-}" in
       show)
