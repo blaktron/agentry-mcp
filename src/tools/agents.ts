@@ -79,7 +79,12 @@ export function registerAgentTools(d: Driver): void {
         "with `transcript`, the end of its transcript, where the answer to a turn that outlasted " +
         "agentry_agent_send's limit is found. `lastCompaction` is its newest compaction's record: when, why, " +
         "whether a fresh conversation started and, for the Assistant, the memory's fact lines before and after " +
-        "(-1 when not counted); the Assistant's `lastConsolidation` is its memory's newest daily tidy.",
+        "(-1 when not counted); the Assistant's `lastConsolidation` is its memory's newest daily tidy. " +
+        "A roster entry's `state` says what it waits for: `pending` was switched since the running segment " +
+        "started and applies at the next turn; `installing` is a server that is on and not installed yet, so " +
+        "the agent runs without it until the install ends and the entry turns `pending` (wait, then send a " +
+        "turn); `failed` is a server that could not be installed or started, with `reason` saying why, and " +
+        "the agent runs without it until agentry_agent_grant switches it on again (CLI v0.6.173 or later).",
       inputSchema: {
         name,
         on,
@@ -309,7 +314,9 @@ export function registerAgentTools(d: Driver): void {
         "says what it gives the agent), whether it is on now, and a `digest`; nothing changes. Show the person " +
         "the sentence and only when they agree call again with `confirm` set to that digest. A running agent " +
         "takes the change at its next turn and continues the conversation. agentry_agent_show lists the " +
-        "entries. Adding a server, a knowledge pack or a skill, storing a secret, giving an account, the " +
+        "entries. Switching on a server whose entry is `failed` (it is on already, so switch it on again, or " +
+        "off and then on) installs it again; one that is `installing` needs no switch, only a turn once the " +
+        "install has ended. Adding a server, a knowledge pack or a skill, storing a secret, giving an account, the " +
         "Google sign-in, giving or removing a calendar feed, exporting the memory and moving the share folder " +
         "stay in a terminal or the desktop. Switching on an application (`desktop:<id>`) lets the agent use it " +
         "on the person's computer through Agentry Desktop, which answers each call; `desktop:<id>:exec` lets " +
