@@ -22,6 +22,7 @@ export const TOOL_COMMANDS: Record<string, readonly string[]> = {
   // These two read the run record this server started and signal its process.
   agentry_run_status: [],
   agentry_run_cancel: [],
+  agentry_run_show: ["runs show"],
   agentry_deliver: ["deliver"],
   agentry_destinations_list: ["destinations list"],
   agentry_session_start: ["run"],
