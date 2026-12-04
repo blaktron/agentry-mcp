@@ -268,7 +268,7 @@ case "$1" in
   connections) echo '[{"ref":"acme/widget@1.0.0","server":"notion","issuer":"https://auth.example"}]' ;;
   model-signins) echo '[{"vendor":"claude","account":"me@example.com"}]' ;;
   providers) echo '{"providers":[{"id":"copilot","vendor":"copilot","kind":"Copilot plan","state":"signed in as octo","models":["Copilot auto"],"account":"octo","createdAt":"2026-11-09T10:00:00Z","app":"github-app"}],"signIns":[{"vendor":"copilot","kind":"copilot-signin","account":"octo","state":"signed in","createdAt":"2026-11-09T10:00:00Z","provider":"copilot","inUse":true},{"vendor":"chatgpt","kind":"chatgpt-plan","account":"me@example.com","state":"signed in","createdAt":"2026-11-08T10:00:00Z","provider":"openai","inUse":false}]}' ;;
-  models) echo '{"default":"71903d13","max":10,"models":[{"id":"71903d13","name":"anthropic","provider":"anthropic","model":"claude-sonnet-5-5","default":true},{"id":"d3f17234","name":"Qwen","provider":"custom-lab","model":"qwen3","contextWindow":32768}]}' ;;
+  models) echo '{"default":"71903d13","max":10,"models":[{"id":"71903d13","name":"anthropic","provider":"anthropic","model":"claude-sonnet-5-5","default":true},{"id":"d3f17234","name":"Qwen","provider":"custom-lab","model":"qwen3","contextWindow":32768,"endpoint":{"build":"0.13.1 (/version)","checked":"2026-12-04T12:00:00Z","toolCalls":"text","callsTogether":false,"callIds":false,"reasoningField":"reasoning_content","reasoningReplay":"taken","replayField":"reasoning_content"},"endpointWarnings":["qwen3 on http://gpu.lan:8000/v1 returns tool calls as text in its reply, so a run'"'"'s calls are not made: turn on the server'"'"'s tool-call parsing (llama.cpp: --jinja)"]}]}' ;;
   report-design)
     case "$2" in
       design|cover)

@@ -174,7 +174,12 @@ who wants a QuickAgent in an ACP client points that client at `agentry acp
 A computer keeps up to 10 saved models, each a provider (a key, a model
 sign-in, Agentry credits or an endpoint of the person's own) and a model id
 under a name the person gave it; one is the default. `agentry_models_list`
-lists them (CLI v0.7.39 or later), never a key. A run or a session is on the
+lists them (CLI v0.7.39 or later), never a key. A model on a server of the
+person's own carries `endpoint`, what the server was found to do with a run's
+requests, and `endpointWarnings` when it gets one wrong (tool calls returned as
+text, tools refused, reasoning dropped): tell the person the warning, which
+names the server setting to change, and that `agentry models check <name>` in
+a terminal asks the server again. A run or a session is on the
 default unless `model` names one, by name or id: pass it only when the person
 asked for that model. The harness follows the model's credential (a ChatGPT
 plan runs on Codex), and `adapter` overrides it only when the person asked.
