@@ -71,6 +71,8 @@
 #   FAKE_MANAGED_REFRESH_FAIL  `managed refresh` exits 2 with this on stderr
 #   FAKE_NO_RUNS_SHOW  `runs show` is unknown, as cobra answers on a CLI before it (the message on stderr, exit 1)
 #   FAKE_RUNS_SHOW_FAIL  `runs show` prints nothing and exits 2 with this on stderr
+#   FAKE_NO_RUNS_EXPORT  set to make `runs export --help` print the help of `runs` (a CLI before runs export)
+#   FAKE_RUNS_SHOW_DIR   the run folder `runs show` names (default the run as given)
 #   FAKE_LOCKED        `setup` and `agent configure` are refused with this sentence on stderr (exit 11), as for a locked managed setting
 #   FAKE_SCHEDULE_HELD  the schedule list and show print this as `held`, and `run.unsafeMode` true
 set -u
@@ -118,6 +120,9 @@ if [ "${1:-}" = "managed" ] && [ "${2:-}" = "show" ] && [ "${3:-}" = "--help" ];
 fi
 if [ "${1:-}" = "agent" ] && [ "${2:-}" = "uninstall" ] && [ "${3:-}" = "--help" ]; then
   if [ -n "${FAKE_NO_AGENT_INSTALL:-}" ]; then echo "Usage: agentry agent [command]"; else echo "Usage: agentry agent uninstall <name> [flags]"; fi; exit 0
+fi
+if [ "${1:-}" = "runs" ] && [ "${2:-}" = "export" ] && [ "${3:-}" = "--help" ]; then
+  if [ -n "${FAKE_NO_RUNS_EXPORT:-}" ]; then printf 'Usage:\n  agentry runs [flags]\n  agentry runs [command]\n'; else printf 'Usage:\n  agentry runs export RUN [flags]\n'; fi; exit 0
 fi
 if [ "${2:-}" = "--help" ]; then echo "Usage: agentry $1"; exit 0; fi
 echo "narration: running $1" >&2
@@ -234,10 +239,17 @@ if [ "${1:-}" = "runhost" ]; then
 fi
 case "$1" in
   runs)
+    if [ "${2:-}" = "export" ]; then
+      out=""; prev=""; for a in "$@"; do [ "$prev" = "--out" ] && out="$a"; prev="$a"; done
+      [ -n "$out" ] || out="${FAKE_RUNS_SHOW_DIR:-${3:-}}/receipts/trajectory.atif.json"
+      [ -n "${FAKE_WRITES:-}" ] && echo exported >> "$FAKE_WRITES"
+      printf '{"path":"%s","format":"atif","schemaVersion":"ATIF-v1.8","steps":14,"notInRecord":[{"what":"the tools'"'"' definitions","why":"a run'"'"'s record names the tools a reply called, not how each was described to the model"}]}\n' "$out"
+      exit 0
+    fi
     [ "${2:-}" = "show" ] || { echo "fake: runs ${2:-}" >&2; exit 2; }
     [ -n "${FAKE_NO_RUNS_SHOW:-}" ] && { echo 'Error: unknown command "show" for "agentry runs"' >&2; exit 1; }
     [ -n "${FAKE_RUNS_SHOW_FAIL:-}" ] && { echo "$FAKE_RUNS_SHOW_FAIL" >&2; exit 2; }
-    echo '{"agentry":"run-report/v1","run":{"dir":"'"${3:-}"'","runId":"4f2c9a1e77b04d21","ref":"acme/widget@1.0.0","status":"ok","exitCode":0,"exitClass":"ok","retryLikelyHelps":false,"harness":"agentry-harness","model":"m"},"requests":[{"n":1,"inputTokens":10,"cachedInputTokens":0,"cacheWriteInputTokens":0,"cacheReported":true,"outputTokens":5,"contextTokens":10}],"tools":[],"summaries":[],"notices":[],"ending":{"turns":1},"unavailable":[]}' ;;
+    echo '{"agentry":"run-report/v1","run":{"dir":"'"${FAKE_RUNS_SHOW_DIR:-${3:-}}"'","runId":"4f2c9a1e77b04d21","ref":"acme/widget@1.0.0","status":"ok","exitCode":0,"exitClass":"ok","retryLikelyHelps":false,"harness":"agentry-harness","model":"m"},"requests":[{"n":1,"inputTokens":10,"cachedInputTokens":0,"cacheWriteInputTokens":0,"cacheReported":true,"outputTokens":5,"contextTokens":10}],"tools":[],"summaries":[],"notices":[],"ending":{"turns":1},"unavailable":[]}' ;;
   managed)
     case "${2:-}" in
       show)
