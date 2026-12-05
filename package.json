@@ -1,6 +1,6 @@
 {
   "name": "@blaktron/agentry-mcp",
-  "version": "0.7.34",
+  "version": "0.7.35",
   "private": true,
   "description": "MCP server that drives the installed agentry CLI: search, read contracts, verify, check the machine, install, run and manage QuickAgents from Claude Code, Codex or any MCP host",
   "license": "MIT",
@@ -35,8 +35,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "prettier": "^3.9.10",
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2"
   }
 }

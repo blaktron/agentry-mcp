@@ -201,7 +201,14 @@ export function registerReadTools(d: Driver): void {
       description:
         "List the saved models on this computer, each a provider and a model id under the person's name for it, " +
         "and which is the default, with agentry models list --json (never a key). agentry_run's and " +
-        "agentry_session_start's model names one of them; without it a run is on the default. With `on`, a remote " +
+        "agentry_session_start's model names one of them; without it a run is on the default. A model on a server of " +
+        "the person's own carries, once that server was checked and when the CLI reports it, `endpoint`: what the " +
+        "server does with a run's requests (`toolCalls`: `parsed`, `text`, `none` or `refused`; `callsTogether`, " +
+        "`callIds`; `reasoningField`, the member its reasoning comes in; `reasoningReplay`: `taken`, `dropped` or " +
+        "`not-asked`, and `replayField`, the member it reads reasoning back from; `defaultOutputLimit`, the server's " +
+        "own answer limit when one was found; `build`; `checked`), and `endpointWarnings`, each naming the server " +
+        "setting to look at: tell the person a warning in its own words. Checking the server again is `agentry " +
+        "models check <name>`, in a terminal. With `on`, a remote " +
         "runhost's name, it lists the saved models that runhost holds, read from the runhost now " +
         "(`agentry runhost model <on> --json`, CLI v0.7.39 or later): `models` each with `id`, `name`, `provider`, " +
         "`model` (the provider's model id), `contextWindow` when known, `default` for the runhost's default, `kind` " +

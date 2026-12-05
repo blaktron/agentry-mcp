@@ -81,7 +81,9 @@ account kept on the computer (CLI v0.7.41 or later lists the sign-ins); no tool
 changes them, and signing in again is `agentry providers add` in a terminal.
 A model's sampling and its cap on one answer (`model.sampling`,
 `model.maxOutputTokens`, CLI v0.7.53 or later) are set in the runner policy by
-the person; no tool sets them.
+the person; no tool sets them. The same holds for how hard a hosted model
+reasons on the runner's own harness (`model.effort`, or a saved model's
+`effort`, `low` to `max`, `high` when left out; CLI v0.7.66 or later).
 
 ## Find, install and run
 
@@ -147,6 +149,15 @@ a saved model, and time/tool-call/cost budgets. Choose only one of `voice`, `noV
 and never report the run as finished. Inspect the generated artifacts before
 claiming the task succeeded.
 
+A run that reached its time limit ends in exit class `timeout`, but it may
+still have answered: when its harness can be told while it works, it is told
+once when a fifth of its time is left and asked for its answer just before
+the limit. The envelope's `windDown` says whether it could be told
+(`available`) and when it was told (`noticeAt`) and asked (`askedAt`). A
+`timeout` run with a `result` and deliverables answered from what it had:
+report what it says, read its reports, and say that its checklist was left
+open. It is still not a finished run.
+
 A run refused because of its inputs names each refused file in the result's
 `refusedInputs`: its `path` (`<archive>/<member>` for a file inside an
 archive), `by` (`clamav`, `hybrid-analysis` or `ai-review`) and what that
@@ -174,7 +185,12 @@ who wants a QuickAgent in an ACP client points that client at `agentry acp
 A computer keeps up to 10 saved models, each a provider (a key, a model
 sign-in, Agentry credits or an endpoint of the person's own) and a model id
 under a name the person gave it; one is the default. `agentry_models_list`
-lists them (CLI v0.7.39 or later), never a key. A run or a session is on the
+lists them (CLI v0.7.39 or later), never a key. A model on a server of the
+person's own carries `endpoint`, what the server was found to do with a run's
+requests, and `endpointWarnings` when it gets one wrong (tool calls returned as
+text, tools refused, reasoning dropped): tell the person the warning, which
+names the server setting to change, and that `agentry models check <name>` in
+a terminal asks the server again. A run or a session is on the
 default unless `model` names one, by name or id: pass it only when the person
 asked for that model. The harness follows the model's credential (a ChatGPT
 plan runs on Codex), and `adapter` overrides it only when the person asked.
@@ -324,6 +340,16 @@ this server stops. Then:
   go. It changes nothing and refuses a run still under way (follow that with
   `agentry_run_status`). Writing a run's transcript into its folder stays in
   the terminal: `agentry runs show RUN --transcript`.
+- `agentry_run_export` writes a finished run to a file as an ATIF v1.8
+  trajectory, for a trace viewer or an evaluation tool the person names (CLI
+  v0.7.66 or later). It takes `id` or `run` as `agentry_run_show` does, and
+  `out` for the file (`receipts/trajectory.atif.json` in the run's folder when
+  omitted). It writes a file, so it takes two calls: show the person the
+  preview (the run, the file, and whether a file there is replaced), and
+  confirm with its `digest` only when they agree. The result's `notInRecord`
+  says what the run's record did not hold, so neither does the file; a run of
+  another harness than the Agentry harness holds less. Nothing is sent
+  anywhere.
 - `agentry_run_cancel` with the id stops the run the way Ctrl-C would and
   returns it as status does. Cancel only when the person asks.
 - A run reported `lost` ended with no result the server can find: say so and

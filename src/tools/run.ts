@@ -4,10 +4,12 @@
  * receives `extra` (the progress token, the notification sender).
  */
 
-import { resolve } from "node:path";
+import { lstat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 
 import { z } from "zod";
 
+import { confirmed, isConsent, previewText, runPlan } from "../consent.js";
 import { guard, type Driver } from "../driver.js";
 import { ArgumentError, flag, value } from "../argv.js";
 import { runOutcome, toolJSON, toolText } from "../envelope.js";
@@ -397,6 +399,66 @@ export function registerRunTools(d: Driver): void {
 
   registerTool(
     d.server,
+    "agentry_run_export",
+    {
+      description:
+        "Write a finished run to a file as a trajectory in an open format, for a trace viewer or an evaluation " +
+        "tool the person chooses, with the installed agentry CLI (`agentry runs export RUN --json`; CLI v0.7.66 or " +
+        "later), in two calls. The format is ATIF v1.8, the Agent Trajectory Interchange Format: the task, each " +
+        "model reply with its reasoning, tool calls, arguments and results, what the runtime did between them, and " +
+        "each request's tokens and cost with the run's totals, read from the run's receipts as they were masked " +
+        "for secrets. Without `confirm`: a preview naming the run, the file and whether one is there already, plus " +
+        "`digest`; nothing is written. Only when the person agrees call again with `confirm` set to that digest. " +
+        "Returns the CLI's JSON: `path` (where it wrote), `format`, `schemaVersion`, `steps`, and `notInRecord`, " +
+        "what the run's record did not hold and so neither does the file (a run of another harness than the " +
+        "Agentry harness holds less). Nothing is sent anywhere. Give `id` for a run this server started, or `run` " +
+        "for any other, as agentry_run_show takes them.",
+      inputSchema: {
+        id: z
+          .string()
+          .optional()
+          .describe(
+            "A run this server started, by the id agentry_run or agentry_run_status gave. Give this or run, not both.",
+          ),
+        run: z
+          .string()
+          .optional()
+          .describe(
+            "Any other finished run: a run folder's path, or a run's id (whole, or its first 4 or more characters when they name one run) or folder name under dir. Give this or id, not both.",
+          ),
+        dir: z
+          .string()
+          .optional()
+          .describe(
+            "With run: the output directory to look the run up in; ./agentry-out under the CLI's working folder when omitted.",
+          ),
+        format: z
+          .enum(["atif"])
+          .optional()
+          .describe("The format to write; atif, the only one, when omitted."),
+        out: z
+          .string()
+          .optional()
+          .describe(
+            "The file to write; receipts/trajectory.atif.json in the run's folder when omitted. Its folder must exist.",
+          ),
+        confirm: z
+          .string()
+          .optional()
+          .describe("The `digest` a preview of this exact call returned. Omit to preview."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (a) => guard("agentry_run_export", () => runExport(d, a)),
+  );
+
+  registerTool(
+    d.server,
     "agentry_run_cancel",
     {
       description:
@@ -463,10 +525,17 @@ const SHOW_NEEDS_CLI =
   "this agentry CLI has no `runs show` command; update the CLI to v0.7.65 or later " +
   "(https://secureagentry.net/download); the server never updates it for you";
 
-async function runShow(
+/**
+ * The run a tool names, as the CLI takes it: a run this server started by
+ * its id (its output folder), or any other by what the person gave, a
+ * folder or an id or name under dir. Refused before the CLI runs when it
+ * names no finished run this server knows of.
+ */
+async function runTarget(
   d: Driver,
   a: { id?: string; run?: string; dir?: string },
-): Promise<ReturnType<typeof toolJSON>> {
+  what: string,
+): Promise<string[]> {
   const given = (v: string | undefined) => v !== undefined && v.trim() !== "";
   if (given(a.id) === given(a.run))
     throw new ArgumentError(
@@ -476,30 +545,122 @@ async function runShow(
     );
   if (given(a.id) && given(a.dir))
     throw new ArgumentError("dir goes with run; a run given by id is shown from its own folder");
-  const argv = ["runs", "show"];
+  const target: string[] = [];
   if (given(a.id)) {
     const id = a.id as string;
     const s = await d.runs.status(id);
     if (!s) throw new ArgumentError(noSuchRun(id));
     if (s.record.state === "running")
       throw new ArgumentError(
-        `run ${id} is still running; agentry_run_status follows it, and it can be shown once it ends`,
+        `run ${id} is still running; agentry_run_status follows it, and it can be ${what} once it ends`,
       );
     if (!s.record.outDir)
       throw new ArgumentError(
-        `run ${id} has no output folder on record, so there is nothing to show; give its folder as run`,
+        `run ${id} has no output folder on record, so there is nothing to read; give its folder as run`,
       );
-    argv.push(resolve(d.cwd ?? process.cwd(), s.record.outDir));
+    target.push(resolve(d.cwd ?? process.cwd(), s.record.outDir));
   } else {
-    argv.push(value("run", a.run as string));
-    flag(argv, "dir", a.dir);
+    target.push(value("run", a.run as string));
+    flag(target, "dir", a.dir);
   }
-  argv.push("--json");
+  return target;
+}
+
+async function runShow(
+  d: Driver,
+  a: { id?: string; run?: string; dir?: string },
+): Promise<ReturnType<typeof toolJSON>> {
+  const argv = ["runs", "show", ...(await runTarget(d, a, "shown")), "--json"];
   const r = await d.run("agentry_run_show", argv);
   const said = (r.content[0] as { text?: string } | undefined)?.text ?? "";
   if (r.isError && /unknown command "(show|runs)" for "agentry( runs)?"/.test(said))
     throw new ArgumentError(SHOW_NEEDS_CLI);
   return r;
+}
+
+const EXPORT_NEEDS_CLI =
+  "this agentry CLI has no `runs export` command; update the CLI to v0.7.66 or later " +
+  "(https://secureagentry.net/download); the server never updates it for you";
+
+/** Where `runs export` writes in a run's folder when no file is named. */
+const EXPORT_FILE = ["receipts", "trajectory.atif.json"];
+
+interface ExportArgs {
+  id?: string;
+  run?: string;
+  dir?: string;
+  format?: "atif";
+  out?: string;
+  confirm?: string;
+}
+
+/**
+ * agentry_run_export: a finished run written to a file as an ATIF
+ * trajectory (`agentry runs export`). It writes a file, so it takes the
+ * two calls of a write: the preview names the run (read with `runs show`),
+ * the file and whether one is there already; the confirm reads them again
+ * and refuses a change.
+ */
+async function runExport(d: Driver, a: ExportArgs): Promise<ReturnType<typeof toolJSON>> {
+  const tool = "agentry_run_export";
+  if (!d.features.runsExport) throw new ArgumentError(EXPORT_NEEDS_CLI);
+  if (a.out === "-")
+    throw new ArgumentError(
+      "the export is written to a file and its path returned: name a file as out, or leave out out to write it into the run's folder",
+    );
+  const cwd = d.cwd ?? process.cwd();
+  const target = await runTarget(d, a, "written out");
+  const out = a.out === undefined ? undefined : resolve(cwd, value("out", a.out));
+  const shown = await runPlan<{
+    run?: {
+      dir?: string;
+      runId?: string;
+      ref?: string;
+      status?: string;
+      exitClass?: string;
+      harness?: string;
+    };
+  }>(d, tool, ["runs", "show", ...target, "--json"]);
+  if (!shown.ok) return shown.result;
+  const run = shown.plan.run ?? {};
+  if (!run.dir)
+    return toolText(`${tool}: the CLI named no folder for this run; nothing was written.`, true);
+  const file = out ?? join(resolve(cwd, run.dir), ...EXPORT_FILE);
+  const replaces = (await lstat(file).catch(() => undefined)) !== undefined;
+  const argv = ["runs", "export", ...target, "--format", a.format ?? "atif"];
+  flag(argv, "out", out);
+  argv.push("--json");
+  const facts = { tool, argv, run: { dir: run.dir, runId: run.runId ?? null }, file, replaces };
+  if (a.confirm === undefined)
+    return previewText(
+      {
+        operation: {
+          run: {
+            dir: run.dir,
+            runId: run.runId ?? null,
+            ref: run.ref ?? null,
+            status: run.status ?? null,
+            harness: run.harness ?? null,
+          },
+          format: "ATIF v1.8 (Agent Trajectory Interchange Format)",
+          file,
+          replaces,
+        },
+        writes: false,
+        note:
+          "Export preview. The CLI writes the run's trajectory to the file: the task, each model reply with its " +
+          "reasoning, tool calls, arguments and results, and each request's tokens and cost, read from the run's " +
+          "receipts as they were masked for secrets. Nothing is sent anywhere." +
+          (replaces ? " A file is there already and is replaced." : ""),
+      },
+      facts,
+    );
+  const consent = await confirmed(d.server, tool, a.confirm, facts, {
+    unsigned: false,
+    ask: `Write the run in ${run.dir} as a trajectory to ${file}${replaces ? ", replacing the file there" : ""}?`,
+  });
+  if (!isConsent(consent)) return consent;
+  return d.run(tool, argv);
 }
 
 async function runStatus(d: Driver, id: string | undefined): Promise<ReturnType<typeof toolJSON>> {

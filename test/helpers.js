@@ -41,7 +41,7 @@ export async function connect(env = {}, cli = {}, elicit, features) {
   const argvFile = scratchArgv();
   // The run records go to a scratch state directory, never the home's.
   const stateDir = env.AGENTRY_MCP_STATE ?? mkdtempSync(join(tmpdir(), "agentry-mcp-state-"));
-  const { server } = createServer({
+  const { server, driver } = createServer({
     bin: FAKE,
     cliVersion: "0.4.0",
     cli: {
@@ -68,7 +68,7 @@ export async function connect(env = {}, cli = {}, elicit, features) {
     });
   }
   await client.connect(b);
-  return { client, server, argvFile, elicitations, stateDir };
+  return { client, server, driver, argvFile, elicitations, stateDir };
 }
 
 export function envelope(result) {

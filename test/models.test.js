@@ -21,6 +21,12 @@ test("agentry_models_list: models list --json, the saved models and the default,
     out.result.models.map((m) => m.name),
     ["anthropic", "Qwen"],
   );
+  // What a server of the person's own was found to do passes through as the CLI said it.
+  const own = out.result.models[1];
+  assert.equal(own.endpoint.toolCalls, "text");
+  assert.equal(own.endpoint.reasoningReplay, "taken");
+  assert.match(own.endpointWarnings[0], /--jinja/);
+  assert.equal(out.result.models[0].endpoint, undefined);
   assert.deepEqual(receivedArgv(argvFile)[0], ["models", "list", "--json"]);
 });
 

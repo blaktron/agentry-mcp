@@ -63,9 +63,12 @@ def turn(text):
     event('user_turn', text=text)
     event('tool_call', text='fs_read')
     event('usage', inputTokens=10, outputTokens=4)
-    # While the tool runs, a steer may arrive; any other command waits.
+    # While the tool runs, a steer may arrive; any other command waits. With
+    # FAKE_TURN_UNTIL_STEER the turn ends as soon as a steer has been
+    # answered, and FAKE_TURN_DELAY is only its upper bound.
     steered = []
     until = time.time() + float(os.getenv('FAKE_TURN_DELAY', '0'))
+    until_steer = bool(os.getenv('FAKE_TURN_UNTIL_STEER'))
     while time.time() < until:
         if select.select([sys.stdin], [], [], max(0, min(0.05, until - time.time())))[0]:
             line = sys.stdin.readline()
@@ -76,6 +79,8 @@ def turn(text):
                 taken = steer(cmd, True)
                 if taken:
                     steered.append(taken)
+                if until_steer:
+                    break
             else:
                 event('error', refused='busy', text='a turn is in flight')
     event('assistant_turn', text='echo: ' + ' + '.join([text] + steered), stopReason='end_turn')
