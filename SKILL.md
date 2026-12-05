@@ -338,6 +338,16 @@ this server stops. Then:
   go. It changes nothing and refuses a run still under way (follow that with
   `agentry_run_status`). Writing a run's transcript into its folder stays in
   the terminal: `agentry runs show RUN --transcript`.
+- `agentry_run_export` writes a finished run to a file as an ATIF v1.8
+  trajectory, for a trace viewer or an evaluation tool the person names (CLI
+  v0.7.66 or later). It takes `id` or `run` as `agentry_run_show` does, and
+  `out` for the file (`receipts/trajectory.atif.json` in the run's folder when
+  omitted). It writes a file, so it takes two calls: show the person the
+  preview (the run, the file, and whether a file there is replaced), and
+  confirm with its `digest` only when they agree. The result's `notInRecord`
+  says what the run's record did not hold, so neither does the file; a run of
+  another harness than the Agentry harness holds less. Nothing is sent
+  anywhere.
 - `agentry_run_cancel` with the id stops the run the way Ctrl-C would and
   returns it as status does. Cancel only when the person asks.
 - A run reported `lost` ended with no result the server can find: say so and

@@ -23,6 +23,8 @@ export const TOOL_COMMANDS: Record<string, readonly string[]> = {
   agentry_run_status: [],
   agentry_run_cancel: [],
   agentry_run_show: ["runs show"],
+  // The preview reads the run with `runs show`; the confirm writes it.
+  agentry_run_export: ["runs export", "runs show"],
   agentry_deliver: ["deliver"],
   agentry_destinations_list: ["destinations list"],
   agentry_session_start: ["run"],

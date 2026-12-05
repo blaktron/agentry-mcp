@@ -438,11 +438,12 @@ test("a steer with no turn in flight, an empty one and one to no session are ref
 test("the tool list includes the updated surface", async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 54);
+  assert.equal(tools.length, 55);
   assert.ok(tools.find((t) => t.name === "agentry_agent_steer"));
   assert.ok(tools.find((t) => t.name === "agentry_session_steer"));
   assert.ok(tools.find((t) => t.name === "agentry_session_start"));
   assert.ok(tools.find((t) => t.name === "agentry_run_show"));
+  assert.ok(tools.find((t) => t.name === "agentry_run_export"));
 });
 
 test("a session on a runhost: the runhost's doctor is the readiness, the launch carries --on, and a turn and close work as here", async () => {
