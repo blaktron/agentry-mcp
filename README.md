@@ -115,6 +115,10 @@ model each schedule runs on. A model's sampling and its cap on one answer, for
 a model on a server of your own (`model.sampling` and `model.maxOutputTokens`,
 CLI v0.7.53 or later), are set in the runner policy, not through a tool
 ([the model's settings](https://docs.secureagentry.net/runner/#the-models-settings-on-a-server-of-your-own)).
+So is how hard a hosted model reasons on the runner's own harness
+(`model.effort`, or a saved model's `effort`: `low` to `max`, `high` when left
+out; CLI v0.7.66 or later;
+[reasoning effort](https://docs.secureagentry.net/runner/#reasoning-effort)).
 
 A runhost holds some of this computer's saved models (up to 10), and its
 persistent agents and schedules each run on one of them or on its default.

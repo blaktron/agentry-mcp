@@ -81,7 +81,9 @@ account kept on the computer (CLI v0.7.41 or later lists the sign-ins); no tool
 changes them, and signing in again is `agentry providers add` in a terminal.
 A model's sampling and its cap on one answer (`model.sampling`,
 `model.maxOutputTokens`, CLI v0.7.53 or later) are set in the runner policy by
-the person; no tool sets them.
+the person; no tool sets them. The same holds for how hard a hosted model
+reasons on the runner's own harness (`model.effort`, or a saved model's
+`effort`, `low` to `max`, `high` when left out; CLI v0.7.66 or later).
 
 ## Find, install and run
 
