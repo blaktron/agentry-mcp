@@ -13,16 +13,24 @@
 // failed assertion fails the run instead of hanging it.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, test } from "node:test";
 
 import { ALL_FEATURES } from "../dist/cli.js";
+import { stopSessionsOnClose } from "../dist/session.js";
 import { connect as connectServer, receivedArgv, scratchArgv } from "./helpers.js";
 
 const clients = [];
 
+// A turn that stays in flight until a steer has been answered (30 s at most),
+// so a steer test never depends on how fast the host runs the turn.
+const HOLD_TURN = { FAKE_TURN_DELAY: "30", FAKE_TURN_UNTIL_STEER: "1" };
+
 async function connect(env) {
   const c = await connectServer(env);
+  // As the entry point does: closing the transport ends the open chat.
+  stopSessionsOnClose(c.driver);
   clients.push(c.client);
   return c;
 }
@@ -76,6 +84,28 @@ async function processExited(pidFile) {
     await sleep(25);
   }
   await sleep(100);
+}
+
+/**
+ * Waits until the session's CLI has begun its turns-th turn, read from its
+ * events receipt, so a steer is sent while that turn is in flight however
+ * slowly the host starts it.
+ */
+async function turnStarted(argvFile, turns = 1) {
+  const argv = await launchArgv(argvFile);
+  const events = join(argv[argv.indexOf("--out") + 1], "receipts", "events.ndjson");
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    let text = "";
+    try {
+      text = readFileSync(events, "utf8");
+    } catch {
+      // not written yet
+    }
+    if ((text.match(/"user_turn"/g) ?? []).length >= turns) return;
+    if (Date.now() > deadline) assert.fail(`the session began no turn ${turns}`);
+    await sleep(25);
+  }
 }
 
 async function call(client, name, args) {
@@ -326,7 +356,7 @@ test("no session result carries a secret value from the server's environment", a
 });
 
 test("a steer joins the turn in flight: taken while a turn is past its limit, and the turn's reply is still collected", async () => {
-  const { client } = await connect({ FAKE_TURN_DELAY: "2" });
+  const { client } = await connect(HOLD_TURN);
   const { session } = await startSession(client);
   const id = session.sessionId;
   const slow = await call(client, "agentry_session_send", {
@@ -363,15 +393,15 @@ test("a steer joins the turn in flight: taken while a turn is past its limit, an
 });
 
 test("a steer while another call waits on the turn is answered there, and that turn's reply is its own", async () => {
-  const { client } = await connect({ FAKE_TURN_DELAY: "2" });
+  const { client, argvFile } = await connect(HOLD_TURN);
   const { session } = await startSession(client);
   const id = session.sessionId;
   const turn = call(client, "agentry_session_send", {
     sessionId: id,
     text: "long one",
-    turnTimeoutSeconds: 10,
+    turnTimeoutSeconds: 30,
   });
-  await sleep(300);
+  await turnStarted(argvFile);
   const steer = await call(client, "agentry_session_steer", { sessionId: id, text: "more" });
   assert.equal(steer.isError, undefined, steer.content[0].text);
   const reply = JSON.parse((await turn).content[0].text);
@@ -392,15 +422,15 @@ test("a steer the session cannot take is a tool error that says why, and the tur
       /the session refused the message \(steer_refused\): the session's limit of 3 messages is reached/,
     ],
   ]) {
-    const { client } = await connect({ FAKE_TURN_DELAY: "1", FAKE_STEER: how });
+    const { client, argvFile } = await connect({ ...HOLD_TURN, FAKE_STEER: how });
     const { session } = await startSession(client);
     const id = session.sessionId;
     const turn = call(client, "agentry_session_send", {
       sessionId: id,
       text: "long one",
-      turnTimeoutSeconds: 10,
+      turnTimeoutSeconds: 30,
     });
-    await sleep(200);
+    await turnStarted(argvFile);
     const steer = await call(client, "agentry_session_steer", { sessionId: id, text: "more" });
     assert.equal(steer.isError, true, how);
     assert.match(steer.content[0].text, says, how);
