@@ -420,37 +420,47 @@ export class ProtocolSession {
   }
 }
 
+/** Ends the open chat, if any, with the interrupt the CLI handles, then calls then. */
+function stopSession(d: Driver, then: () => void): void {
+  const s = d.sessions.current;
+  if (s && !s.exited) {
+    s.child.kill("SIGINT");
+    const hard = setTimeout(() => s.child.kill("SIGKILL"), KILL_GRACE_MS);
+    hard.unref();
+    s.child.once("close", () => {
+      clearTimeout(hard);
+      void s.close(false).finally(then);
+    });
+  } else if (s) {
+    void s.close(false).finally(then);
+  } else {
+    then();
+  }
+}
+
 /**
- * The server going away must not leave a chat running on its own: on the
- * server's own interrupt, and when the host closes the transport, the CLI
- * gets the interrupt it handles (teardown, envelope, receipts). Installed
- * by the entry point, not at import.
+ * When the host closes the transport, the open chat, if any, gets the
+ * interrupt the CLI handles (teardown, envelope, receipts): the server going
+ * away must not leave a chat running on its own.
+ */
+export function stopSessionsOnClose(d: Driver): void {
+  d.server.server.onclose = () => stopSession(d, () => {});
+}
+
+/**
+ * The server's own interrupt ends the open chat the same way, and the
+ * process's exit kills one still running. Installed by the entry point, not
+ * at import.
  */
 export function installShutdown(d: Driver): void {
-  const stop = (then: () => void) => {
-    const s = d.sessions.current;
-    if (s && !s.exited) {
-      s.child.kill("SIGINT");
-      const hard = setTimeout(() => s.child.kill("SIGKILL"), KILL_GRACE_MS);
-      hard.unref();
-      s.child.once("close", () => {
-        clearTimeout(hard);
-        void s.close(false).finally(then);
-      });
-    } else if (s) {
-      void s.close(false).finally(then);
-    } else {
-      then();
-    }
-  };
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
-    process.once(sig, () => stop(() => process.exit(0)));
+    process.once(sig, () => stopSession(d, () => process.exit(0)));
   }
   process.on("exit", () => {
     const s = d.sessions.current;
     if (s && !s.exited) s.child.kill("SIGKILL");
   });
-  d.server.server.onclose = () => stop(() => {});
+  stopSessionsOnClose(d);
 }
 
 export type SessionStartArgs = RunArgs;
