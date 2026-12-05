@@ -147,6 +147,15 @@ a saved model, and time/tool-call/cost budgets. Choose only one of `voice`, `noV
 and never report the run as finished. Inspect the generated artifacts before
 claiming the task succeeded.
 
+A run that reached its time limit ends in exit class `timeout`, but it may
+still have answered: when its harness can be told while it works, it is told
+once when a fifth of its time is left and asked for its answer just before
+the limit. The envelope's `windDown` says whether it could be told
+(`available`) and when it was told (`noticeAt`) and asked (`askedAt`). A
+`timeout` run with a `result` and deliverables answered from what it had:
+report what it says, read its reports, and say that its checklist was left
+open. It is still not a finished run.
+
 A run refused because of its inputs names each refused file in the result's
 `refusedInputs`: its `path` (`<archive>/<member>` for a file inside an
 archive), `by` (`clamav`, `hybrid-analysis` or `ai-review`) and what that

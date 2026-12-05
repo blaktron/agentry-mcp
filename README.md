@@ -283,7 +283,9 @@ whose content is still the envelope, with the CLI's `exitClassName`,
 printed them. A run stops at `timeoutSeconds`, or at the
 runner policy's own budget when the call names none: the CLI ends it, the
 server sends SIGINT 30 s later if the process is still there, and kills it
-60 s after that. Progress streams as MCP progress notifications when the
+60 s after that. A run asked for its answer at that limit may still carry a
+`result` and deliverables, and its envelope's `windDown` says when it was
+told. Progress streams as MCP progress notifications when the
 host asks for them.
 
 A run blocks its tool call until it ends, which can be many minutes. When
