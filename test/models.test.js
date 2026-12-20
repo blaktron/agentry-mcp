@@ -255,3 +255,54 @@ test("agentry_providers_list: providers list --json, the providers and every kep
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /v0\.7\.39 or later/);
 });
+
+test("agentry_run's overseer: --overseer on the plan and the run, and the consent says a second model reads the run", async () => {
+  const { client, argvFile } = await connect();
+  const r = await client.callTool({
+    name: "agentry_run",
+    arguments: { ref: "acme/widget", overseer: "Qwen" },
+  });
+  assert.equal(r.isError, undefined, r.content[0].text);
+  const p = JSON.parse(r.content[0].text);
+  const plan = runArgv(argvFile)[0];
+  assert.equal(plan[plan.indexOf("--overseer") + 1], "Qwen");
+  const none = await client.callTool({ name: "agentry_run", arguments: { ref: "acme/widget" } });
+  assert.ok(!runArgv(argvFile).at(-1).includes("--overseer"));
+  assert.notEqual(JSON.parse(none.content[0].text).digest, p.digest);
+
+  const ran = await client.callTool({
+    name: "agentry_run",
+    arguments: { ref: "acme/widget", overseer: "Qwen", confirm: p.digest },
+  });
+  assert.equal(ran.isError, undefined, ran.content[0].text);
+  const run = runArgv(argvFile).at(-1);
+  assert.ok(!run.includes("--plan"));
+  assert.equal(run[run.indexOf("--overseer") + 1], "Qwen");
+
+  // The session takes it too.
+  const s = await client.callTool({
+    name: "agentry_session_start",
+    arguments: { ref: "acme/widget", overseer: "off" },
+  });
+  assert.equal(s.isError, undefined, s.content[0].text);
+  const sess = runArgv(argvFile).at(-1);
+  assert.equal(sess[sess.indexOf("--overseer") + 1], "off");
+});
+
+test("overseer is refused on a CLI without it, before anything is planned", async () => {
+  const old = await connect({}, {}, undefined, { ...ALL_FEATURES, overseer: false });
+  const r = await old.client.callTool({
+    name: "agentry_run",
+    arguments: { ref: "acme/widget", overseer: "Qwen" },
+  });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /no run --overseer/);
+  assert.deepEqual(runArgv(old.argvFile), []);
+  assert.equal((await checkCli(FAKE)).features.overseer, true);
+  process.env.FAKE_NO_OVERSEER = "1";
+  try {
+    assert.equal((await checkCli(FAKE)).features.overseer, false);
+  } finally {
+    delete process.env.FAKE_NO_OVERSEER;
+  }
+});

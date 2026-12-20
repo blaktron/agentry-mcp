@@ -185,7 +185,11 @@ who wants a QuickAgent in an ACP client points that client at `agentry acp
 A computer keeps up to 10 saved models, each a provider (a key, a model
 sign-in, Agentry credits or an endpoint of the person's own) and a model id
 under a name the person gave it; one is the default. `agentry_models_list`
-lists them (CLI v0.7.39 or later), never a key. A model on a server of the
+lists them (CLI v0.7.39 or later), never a key. A model has `compactAt` when the
+person set the size, in tokens, at which the Agentry harness summarises a
+conversation before its share of the model's window is reached; setting it is
+`agentry models edit <name> --compact-at <tokens>` in a terminal, never a tool
+(https://docs.secureagentry.net/runner/ says how the summary point is chosen). A model on a server of the
 person's own carries `endpoint`, what the server was found to do with a run's
 requests, and `endpointWarnings` when it gets one wrong (tool calls returned as
 text, tools refused, reasoning dropped): tell the person the warning, which
@@ -198,6 +202,15 @@ For a model paid by a key, the person's own setting chooses between Docker
 Agent and the Agentry harness (`agentry harness use`, in a terminal; CLI
 v0.7.57 or later): `agentry_doctor`'s `harness` check says which, and you
 never pass `adapter` to change it for them.
+The Agentry harness can have an overseer, a second saved model that reads the
+whole run and advises the run's model (it writes the summaries, words the
+message for a run going round in circles, reads a turn's end against the task
+and checks every few calls). Choosing it (`agentry harness overseer
+<saved-model>|off`) is the person's, in a terminal or the desktop, and no tool
+sets it. `overseer` on a run or a session uses one for that run, or `off`; pass
+it only when the person asked, and say the preview's line that a second model
+reads the run: its whole conversation goes to that model's provider and its
+requests count in the run's cost.
 The preview's summary names the saved model; show it. A name the computer
 does not have is refused, never replaced by the default: tell the person,
 and list the ones it has. `model` goes with `on` too (CLI v0.7.39 or later): it
