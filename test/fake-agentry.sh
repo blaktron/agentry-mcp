@@ -60,6 +60,7 @@
 #   FAKE_INFO_VERSION  the latest version `info` reports (default 1.0.0)
 #   FAKE_NO_AGENT_PLAN  set to make `agent install --help` omit --plan (a CLI without agent install --plan)
 #   FAKE_NO_SAVED_MODELS  set to make `run --help` omit --model (a CLI without saved model runs)
+#   FAKE_NO_OVERSEER  set to make `run --help` omit --overseer (a CLI before the overseer)
 #   FAKE_NO_AGENT_MODELS  set to make `agent configure --help` omit --model (a CLI before agents named saved models)
 #   FAKE_NO_RUNHOST_MODELS  set to make `run --help` and `agent configure --help` omit what --on --model adds (a CLI before runhosts held saved models)
 #   FAKE_AGENT_MODEL_FILE  a file whose content, when it exists, is the `model` `agent show` says the assistant runs on
@@ -88,7 +89,7 @@ if [ "${1:-}" = "install" ] && [ "${2:-}" = "--help" ]; then
   if [ -n "${FAKE_NO_PLAN:-}" ]; then echo "Flags: --yes --allow-unsigned --target"; else echo "Flags: --plan --yes --allow-unsigned --target"; fi; exit 0
 fi
 if [ "${1:-}" = "run" ] && [ "${2:-}" = "--help" ]; then
-  if [ -n "${FAKE_NO_RUN_PLAN:-}" ]; then echo "Flags: --dry-run --yes --allow-unsigned --mode"; else echo "Flags: --plan --dry-run --yes --allow-unsigned --mode ${FAKE_NO_PROTOCOL:+removed} ${FAKE_NO_PROTOCOL:---session-protocol} ${FAKE_NO_DELIVER:---deliver-to} ${FAKE_NO_DESTINATION:---destination} ${FAKE_NO_RUNHOST:---on}${FAKE_NO_RUNHOST:+}${FAKE_OLD_RUNHOST:- carrying the secrets, files and intake}${FAKE_OLD_RUNHOST:-; runhost model --sign-in}${FAKE_NO_RUNHOST_SESSIONS:- --detach} ${FAKE_NO_SAVED_MODELS:---model} ${FAKE_NO_RUNHOST_MODELS:-(with --on, its credential alone travels with the run)}"; fi; exit 0
+  if [ -n "${FAKE_NO_RUN_PLAN:-}" ]; then echo "Flags: --dry-run --yes --allow-unsigned --mode"; else echo "Flags: --plan --dry-run --yes --allow-unsigned --mode ${FAKE_NO_PROTOCOL:+removed} ${FAKE_NO_PROTOCOL:---session-protocol} ${FAKE_NO_DELIVER:---deliver-to} ${FAKE_NO_DESTINATION:---destination} ${FAKE_NO_RUNHOST:---on}${FAKE_NO_RUNHOST:+}${FAKE_OLD_RUNHOST:- carrying the secrets, files and intake}${FAKE_OLD_RUNHOST:-; runhost model --sign-in}${FAKE_NO_RUNHOST_SESSIONS:- --detach} ${FAKE_NO_SAVED_MODELS:---model} ${FAKE_NO_OVERSEER:---overseer} ${FAKE_NO_RUNHOST_MODELS:-(with --on, its credential alone travels with the run)}"; fi; exit 0
 fi
 if [ "${1:-}" = "knowledge" ] && [ "${2:-}" = "create" ] && [ "${3:-}" = "--help" ]; then
   echo "Flags: --file --brief-file --web --no-web ${FAKE_NO_SOURCES:---repo --url}"; exit 0

@@ -56,6 +56,8 @@ export interface CliFeatures {
   runhostAgents: boolean;
   /** `run --model` and `models list --json`: a run on any of the computer's saved models. */
   savedModels: boolean;
+  /** `run --overseer`: a run with a second model, the Agentry harness's overseer, reading it. */
+  overseer: boolean;
   /** `agent configure --model` and the agents' `model` in `agent list|show --json`. */
   agentModels: boolean;
   /** `run --on --model` and `runhost model <runhost> --json`: a run on a saved model, and the saved models a runhost holds. */
@@ -89,6 +91,7 @@ export const ALL_FEATURES: CliFeatures = {
   runhostSchedules: true,
   runhostAgents: true,
   savedModels: true,
+  overseer: true,
   agentModels: true,
   runhostModels: true,
   agentRunhostModels: true,
@@ -121,6 +124,7 @@ export const FEATURE_TOOLS: Record<keyof CliFeatures, string> = {
   runhostAgents: "the agent tools' on",
   savedModels:
     "agentry_run's and agentry_session_start's model, agentry_models_list and agentry_providers_list",
+  overseer: "agentry_run's and agentry_session_start's overseer",
   agentModels: "agentry_agent_model",
   runhostModels:
     "agentry_models_list's on, and agentry_run's and agentry_session_start's model with on",
@@ -470,6 +474,7 @@ export async function checkCli(
         attachHelp.stdout + attachHelp.stderr,
       ),
       savedModels: /--model\b/.test(runHelp),
+      overseer: /--overseer\b/.test(runHelp),
       agentModels: /--model string\s+the saved model it runs on/.test(
         configureHelp.stdout + configureHelp.stderr,
       ),

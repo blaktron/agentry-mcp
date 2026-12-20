@@ -140,6 +140,11 @@ export interface RunArgs {
   adapter?: string;
   /** The saved model the run is on, by name or id (`--model`); the default when omitted. */
   model?: string;
+  /**
+   * The saved model that is the Agentry harness's overseer for this run
+   * (`--overseer`), or "off"; the computer's own setting when omitted.
+   */
+  overseer?: string;
   out?: string;
   deliverTo?: string;
   destinations?: string[];
@@ -354,6 +359,7 @@ function commonFlags(argv: string[], a: RunArgs, mode: RunMode): void {
   flag(argv, "voice-file", a.voiceFile);
   flag(argv, "adapter", a.adapter);
   flag(argv, "model", a.model);
+  flag(argv, "overseer", a.overseer);
   flag(argv, "policy", a.policy);
   flag(argv, "registry", a.registry);
   for (const f of a.files ?? []) argv.push("--file", value("files", f));
@@ -386,6 +392,21 @@ function modelWords(p: RunPlan): string {
       ? `spends your ${h.modelSignIn.provider ?? "model"} plan through its sign-in`
       : "paid with the provider key the runner policy names";
   return `Model: ${named}, ${paid}.`;
+}
+
+/**
+ * What a run with an overseer says to the person: a second model reads the
+ * whole run, what it is shown goes to that model's provider, and its requests
+ * are part of the run's cost. Nothing for a run with none named.
+ */
+function overseerWords(a: RunArgs): string {
+  if (a.overseer === undefined) return "";
+  if (a.overseer.trim().toLowerCase() === "off") return "The run has no overseer.";
+  return (
+    `A second model, the saved model ${JSON.stringify(a.overseer)}, is the run's overseer: it reads the whole run (the task, ` +
+    `what the model says and what the tools return) and advises the run's model, so all of it goes to that model's provider, and ` +
+    `its requests count in the run's cost and its limit. It never ends the run or answers a permission.`
+  );
 }
 
 /**
@@ -534,6 +555,7 @@ function runFacts(p: RunPlan, a: RunArgs, timeoutSeconds: number, refusals: Plan
     maxTurns: a.maxTurns ?? null,
     maxCost: a.maxCost ?? null,
     model: a.model ?? "",
+    overseer: a.overseer ?? "",
     registry: a.registry ?? "",
     inputFile: a.inputFile ?? "",
     out: a.out ?? "",
@@ -594,6 +616,10 @@ export async function runConsent(
   if (a.model !== undefined && !d.features.savedModels)
     throw new ArgumentError(
       "this agentry CLI has no run --model; update the CLI to v0.7.39 or later to choose a saved model, or leave model out",
+    );
+  if (a.overseer !== undefined && !d.features.overseer)
+    throw new ArgumentError(
+      "this agentry CLI has no run --overseer; update the CLI to choose an overseer for a run, or leave overseer out",
     );
   // The flags only the run carries are checked before anything is planned.
   deliveryFlags([], a);
@@ -718,6 +744,7 @@ export async function runConsent(
       `${mode === "interactive" ? "Start a session with" : "Run"} ${plan.ref}${a.on !== undefined ? ` on the remote runhost ${a.on}` : ""} (${plan.mode}` +
       `${mode === "interactive" ? "" : `, up to ${timeoutSeconds}s`})? Contract: ${canonical(plan.contract)}. ` +
       `${a.model !== undefined ? `${modelWords(plan)} ` : ""}` +
+      `${overseerWords(a) ? `${overseerWords(a)} ` : ""}` +
       `${runhostModelWords(a) ? `${runhostModelWords(a)} ` : ""}` +
       `${a.deliverTo !== undefined ? `Copies its deliverables to ${a.deliverTo}. ` : ""}` +
       `${sends.destinations.length ? `Sends its result and deliverables to ${sends.destinations.join(", ")}. ` : ""}` +

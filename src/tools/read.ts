@@ -200,7 +200,10 @@ export function registerReadTools(d: Driver): void {
     {
       description:
         "List the saved models on this computer, each a provider and a model id under the person's name for it, " +
-        "and which is the default, with agentry models list --json (never a key). agentry_run's and " +
+        "and which is the default, with agentry models list --json (never a key). A model carries `compactAt` when " +
+        "the person set the size, in tokens, at which the Agentry harness summarises a conversation when that comes " +
+        "before its share of the model's window (absent when the share alone decides); setting it is `agentry models " +
+        "edit <name> --compact-at <tokens>` in a terminal (0 clears it; CLI v0.7.68 or later). agentry_run's and " +
         "agentry_session_start's model names one of them; without it a run is on the default. A model on a server of " +
         "the person's own carries, once that server was checked and when the CLI reports it, `endpoint`: what the " +
         "server does with a run's requests (`toolCalls`: `parsed`, `text`, `none` or `refused`; `callsTogether`, " +

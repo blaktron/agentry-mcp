@@ -165,6 +165,7 @@ export const TERMINAL_ONLY: Record<string, string> = {
   "destinations add": SIGN_IN,
   "destinations default": RUN_DEFAULTS,
   "harness use": RUN_DEFAULTS,
+  "harness overseer": RUN_DEFAULTS,
   "destinations remove": SIGN_IN,
   "schedule add": SCHEDULE_EDIT,
   "schedule edit": SCHEDULE_EDIT,
