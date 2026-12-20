@@ -68,6 +68,7 @@ export const TOOL_COMMANDS: Record<string, readonly string[]> = {
   agentry_agent_compact: ["agent compact"],
   agentry_agent_grant: ["agent grant"],
   // The model alone (--model); the rest of configure stays with the person.
+  agentry_agent_sites: ["agent configure", "agent show"],
   agentry_agent_model: ["agent configure", "agent show", "models list", "runhost model"],
 };
 

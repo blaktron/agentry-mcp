@@ -1142,3 +1142,105 @@ test("a roster entry an organization locks on is refused off before any preview"
   assert.equal(on.json.entry.organization, "acme");
   assert.equal(on.json.entry.grantedBy, "organization");
 });
+
+test("a browser's site list is previewed with the list before and after, and the confirm names each host", async () => {
+  const { client, argvFile } = await connect({ FAKE_BROWSER_SITES: "docs.example.com" });
+  const p = envelope(
+    await call(client, "agentry_agent_sites", {
+      name: "assistant",
+      entry: "browser",
+      add: ["*.example.org"],
+      remove: ["docs.example.com"],
+    }),
+  );
+  assert.equal(p.json.writes, false);
+  assert.deepEqual(p.json.sites, ["docs.example.com"]);
+  assert.deepEqual(p.json.add, ["*.example.org"]);
+  assert.deepEqual(p.json.remove, ["docs.example.com"]);
+  assert.match(p.json.note, /reaches only docs\.example\.com/);
+  assert.match(p.json.digest, /^sha256:[0-9a-f]{64}$/);
+  const r = envelope(
+    await call(client, "agentry_agent_sites", {
+      name: "assistant",
+      entry: "browser",
+      add: ["*.example.org"],
+      remove: ["docs.example.com"],
+      confirm: p.json.digest,
+    }),
+  );
+  assert.equal(r.json.exitClass, "ok");
+  assert.deepEqual(receivedArgv(argvFile).at(-1), [
+    "agent",
+    "configure",
+    "assistant",
+    "--browser-site",
+    "*.example.org",
+    "--no-browser-site",
+    "docs.example.com",
+    "--json",
+    "--yes",
+  ]);
+});
+
+test("a fetch's list uses --fetch-site, a digest of another change is refused, and bad calls are refused before the CLI", async () => {
+  const { client, argvFile } = await connect();
+  const p = envelope(
+    await call(client, "agentry_agent_sites", {
+      name: "assistant",
+      entry: "fetch",
+      add: ["api.example.com"],
+    }),
+  );
+  assert.match(p.json.note, /reaches any public address/);
+  const other = await call(client, "agentry_agent_sites", {
+    name: "assistant",
+    entry: "fetch",
+    add: ["evil.example.net"],
+    confirm: p.json.digest,
+  });
+  assert.equal(other.isError, true);
+  assert.match(other.content[0].text, /does not match this preview/);
+  const none = await call(client, "agentry_agent_sites", { name: "assistant", entry: "fetch" });
+  assert.equal(none.isError, true);
+  assert.match(none.content[0].text, /at least one host/);
+  const dash = await call(client, "agentry_agent_sites", {
+    name: "assistant",
+    entry: "fetch",
+    add: ["--yes"],
+  });
+  assert.equal(dash.isError, true);
+  assert.equal(
+    receivedArgv(argvFile).some((a) => a.includes("configure")),
+    false,
+  );
+  const bad = await call(client, "agentry_agent_sites", {
+    name: "acme/widget",
+    entry: "browser",
+    add: ["a.example.com"],
+  });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /no browser to limit/);
+});
+
+test("a CLI without site lists is told so, and the grant preview for the bypass says what it gives up", async () => {
+  const old = await connect({}, {}, undefined, { ...ALL_FEATURES, agentSiteLists: false });
+  const r = await call(old.client, "agentry_agent_sites", {
+    name: "assistant",
+    entry: "browser",
+    add: ["a.example.com"],
+  });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /cannot limit/);
+  const { client } = await connect();
+  const p = envelope(
+    await call(client, "agentry_agent_grant", { name: "assistant", entry: "unreviewed", on: true }),
+  );
+  assert.match(
+    p.json.note,
+    /AI Review reads none of what the agent's web tools, browser and fetch/,
+  );
+  const b = envelope(
+    await call(client, "agentry_agent_grant", { name: "assistant", entry: "browser", on: true }),
+  );
+  assert.match(b.json.note, /only with Without AI Review on/);
+});

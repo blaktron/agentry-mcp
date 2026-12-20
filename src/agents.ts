@@ -272,6 +272,9 @@ interface RosterEntry {
   organization?: string;
   /** Locked on by those settings: on, with no switch. */
   locked?: boolean;
+  /** The entry takes a list of hosts (the browser's and a fetch's), and `sites` is the person's list; none is any public address. */
+  sited?: boolean;
+  sites?: string[];
 }
 
 /** A subagent a published agent's release declares, as pinned at its install. */
@@ -314,6 +317,18 @@ export interface AgentGrantArgs {
  * desktopNote is what switching on an entry of the person's computer adds to
  * the preview's note: where it acts, and what an exec agreement waives.
  */
+function reachNote(id: string): string {
+  switch (id) {
+    case "unreviewed":
+      return "This is Without AI Review: AI Review reads none of what the agent's web tools, browser and fetch bring back, so a page or response that tries to steer the agent reaches it. The person decides this one themselves; do not switch it on to make a browser or fetch start. ";
+    case "browser":
+      return "The browser runs only with Without AI Review on for this agent; with it off the agent will not start. Limit its sites with agentry_agent_sites. ";
+    case "fetch":
+      return "Limit the hosts it reaches with agentry_agent_sites. Its responses are read by AI Review unless Without AI Review is on. ";
+  }
+  return "";
+}
+
 function desktopNote(kind: string): string {
   switch (kind) {
     case "desktop":
@@ -389,7 +404,9 @@ export async function agentGrant(d: Driver, a: AgentGrantArgs): Promise<CallTool
         writes: false,
         note:
           (a.on
-            ? `Switching it on gives the agent: ${entry.line} ` + desktopNote(entry.kind)
+            ? `Switching it on gives the agent: ${entry.line} ` +
+              desktopNote(entry.kind) +
+              reachNote(entry.id)
             : "Switching it off takes it away. ") +
           (running
             ? "The running agent restarts with the change at its next turn and continues the conversation. "
@@ -577,6 +594,101 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
     "agentry_agent_model",
     onRunhost(d, ["agent", "configure", name, "--model", to?.id ?? FOLLOW_DEFAULT, "--json"], a.on),
   );
+}
+
+export interface AgentSitesArgs {
+  name: string;
+  entry: string;
+  add?: string[];
+  remove?: string[];
+  confirm?: string;
+  /** The runhost the agent runs on. */
+  runhost?: string;
+}
+
+const SITED_ENTRIES: Record<string, string> = { browser: "browser-site", fetch: "fetch-site" };
+
+/**
+ * agentry_agent_sites: the hosts a persistent agent's browser or fetch is
+ * limited to, in two calls. The preview reads the entry and its list from
+ * `agent show --json`; the digest covers the entry, its sentence, the list
+ * and the change, and the confirm applies it consented.
+ */
+export async function agentSites(d: Driver, a: AgentSitesArgs): Promise<CallToolResult> {
+  const refused = needsAgents(d, "agentry_agent_sites");
+  if (refused) return refused;
+  if (!d.features.agentSiteLists)
+    return text(
+      "agentry_agent_sites: this agentry CLI cannot limit a persistent agent's browser or fetch to hosts (no `agent configure --browser-site`). " +
+        "Update the CLI (https://secureagentry.net/download); the server never updates it for you.",
+      true,
+    );
+  const name = agentName(a.name);
+  const id = value("entry", a.entry);
+  const flagName = SITED_ENTRIES[id];
+  if (!flagName)
+    throw new ArgumentError(`entry ${JSON.stringify(id)} is not \`browser\` or \`fetch\``);
+  const hosts = (label: string, list: string[] | undefined) =>
+    (list ?? []).map((h) => value(label, h));
+  const add = hosts("add", a.add);
+  const remove = hosts("remove", a.remove);
+  if (add.length + remove.length === 0)
+    throw new ArgumentError("add or remove must name at least one host");
+  const shown = await d.run(
+    "agentry_agent_sites (show)",
+    onRunhost(d, ["agent", "show", name, "--json"], a.runhost, "runhost"),
+  );
+  const env = envelopeOf<AgentState>(shown);
+  if (!env || env.exitClass !== "ok") return { ...shown, isError: true };
+  const st = env.result;
+  if (st.desktopOnly)
+    return text(`agentry_agent_sites: the ${name} agent runs only in Agentry Desktop.`, true);
+  const entry = st.roster?.find((e) => e.id === id);
+  if (!entry || !entry.sited)
+    return text(
+      `agentry_agent_sites: the ${name} agent has no ${id} to limit: it declares no ${id}, or this is the Coding agent, whose ${id} is its own grant.`,
+      true,
+    );
+  const current = entry.sites ?? [];
+  const facts = {
+    tool: "agentry_agent_sites",
+    agent: st.agent,
+    entry: { id: entry.id, line: entry.line },
+    sites: current,
+    add,
+    remove,
+    agreed: st.config?.consented?.[entry.id] ?? "",
+  };
+  if (a.confirm === undefined) {
+    return previewText(
+      {
+        agent: st.agent,
+        entry: { id: entry.id, name: entry.name, line: entry.line, on: entry.on },
+        sites: current,
+        add,
+        remove,
+        writes: false,
+        note:
+          (current.length === 0
+            ? `Today the ${id} reaches any public address. `
+            : `Today the ${id} reaches only ${current.join(", ")}. `) +
+          "Hosts are names such as api.example.com, or *.example.com for a host and its subdomains; never a scheme, a port, a path or an address. " +
+          "Removing hosts narrows the list and asks nothing; adding a host to a list, or emptying the list (which reaches any public address again), asks the person to agree again, and the confirm agrees for them only after they have. " +
+          "Show the person this; confirm with this digest only once they agree.",
+      },
+      facts,
+    );
+  }
+  const ok = await confirmed(d.server, "agentry_agent_sites", a.confirm, facts, {
+    unsigned: false,
+    ask: `Change the hosts the ${st.agent} agent's ${id} reaches (add ${add.join(", ") || "none"}; remove ${remove.join(", ") || "none"})?`,
+  });
+  if (!isConsent(ok)) return ok;
+  const argv = ["agent", "configure", name];
+  for (const h of add) argv.push(`--${flagName}`, h);
+  for (const h of remove) argv.push(`--no-${flagName}`, h);
+  argv.push("--json");
+  return d.run("agentry_agent_sites", consentedArgv(onRunhost(d, argv, a.runhost, "runhost"), ok));
 }
 
 /** One event line from descriptor 3. */
