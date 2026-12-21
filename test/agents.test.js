@@ -1244,3 +1244,44 @@ test("a CLI without site lists is told so, and the grant preview for the bypass 
   );
   assert.match(b.json.note, /only with Without AI Review on/);
 });
+
+test("messengers pass the CLI's list through, on this computer and on a runhost", async () => {
+  const { client, argvFile } = await connect();
+  const r = envelope(await call(client, "agentry_agent_messengers", { name: "assistant" }));
+  assert.equal(r.json.exitClass, "ok");
+  assert.equal(r.json.result.agent, "assistant");
+  assert.deepEqual(
+    r.json.result.messengers.map((m) => [m.kind, m.on, m.paired, m.entry]),
+    [
+      ["telegram", true, true, "messenger:telegram"],
+      ["matrix", false, false, "messenger:matrix"],
+    ],
+  );
+  assert.equal(r.json.result.messengers[1].refused, "the policy allows no Matrix");
+  assert.doesNotMatch(JSON.stringify(r.json), /token|password/i);
+  const lab = await call(client, "agentry_agent_messengers", { name: "assistant", on: "lab" });
+  assert.equal(lab.isError, undefined);
+  assert.deepEqual(receivedArgv(argvFile), [
+    ["agent", "messenger", "list", "assistant", "--json"],
+    ["agent", "messenger", "list", "assistant", "--json", "--on", "lab"],
+  ]);
+});
+
+test("messengers refuse a flag-like name before the CLI, and an old CLI is told to update", async () => {
+  const { client, argvFile } = await connect();
+  const bad = await call(client, "agentry_agent_messengers", { name: "--json" });
+  assert.equal(bad.isError, true);
+  assert.deepEqual(receivedArgv(argvFile), []);
+  const old = await connect({}, {}, undefined, { ...ALL_FEATURES, agentMessengers: false });
+  const r = await call(old.client, "agentry_agent_messengers", { name: "assistant" });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /no `agent messenger list`/);
+  assert.deepEqual(receivedArgv(old.argvFile), []);
+});
+
+test("messenger add, pair, test and remove have no tool", async () => {
+  const { client } = await connect();
+  const { tools } = await client.listTools();
+  const names = tools.map((t) => t.name).filter((n) => /messenger/.test(n));
+  assert.deepEqual(names, ["agentry_agent_messengers"]);
+});
