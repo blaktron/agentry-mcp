@@ -56,8 +56,12 @@ export interface CliFeatures {
   runhostAgents: boolean;
   /** `run --model` and `models list --json`: a run on any of the computer's saved models. */
   savedModels: boolean;
+  /** `run --overseer`: a run with a second model, the Agentry harness's overseer, reading it. */
+  overseer: boolean;
   /** `agent configure --model` and the agents' `model` in `agent list|show --json`. */
   agentModels: boolean;
+  /** `agent configure --browser-site` and `--fetch-site`: the hosts a persistent agent's browser or fetch may reach. */
+  agentSiteLists: boolean;
   /** `run --on --model` and `runhost model <runhost> --json`: a run on a saved model, and the saved models a runhost holds. */
   runhostModels: boolean;
   /** `agent configure --on --model`: an agent on a runhost moved to a saved model the runhost holds. */
@@ -89,7 +93,9 @@ export const ALL_FEATURES: CliFeatures = {
   runhostSchedules: true,
   runhostAgents: true,
   savedModels: true,
+  overseer: true,
   agentModels: true,
+  agentSiteLists: true,
   runhostModels: true,
   agentRunhostModels: true,
   managedSettings: true,
@@ -121,7 +127,9 @@ export const FEATURE_TOOLS: Record<keyof CliFeatures, string> = {
   runhostAgents: "the agent tools' on",
   savedModels:
     "agentry_run's and agentry_session_start's model, agentry_models_list and agentry_providers_list",
+  overseer: "agentry_run's and agentry_session_start's overseer",
   agentModels: "agentry_agent_model",
+  agentSiteLists: "agentry_agent_sites",
   runhostModels:
     "agentry_models_list's on, and agentry_run's and agentry_session_start's model with on",
   agentRunhostModels: "agentry_agent_model's on",
@@ -470,9 +478,13 @@ export async function checkCli(
         attachHelp.stdout + attachHelp.stderr,
       ),
       savedModels: /--model\b/.test(runHelp),
+      overseer: /--overseer\b/.test(runHelp),
       agentModels: /--model string\s+the saved model it runs on/.test(
         configureHelp.stdout + configureHelp.stderr,
       ),
+      agentSiteLists:
+        /--browser-site stringArray/.test(configureHelp.stdout + configureHelp.stderr) &&
+        /--fetch-site stringArray/.test(configureHelp.stdout + configureHelp.stderr),
       runhostModels: /--model\b[^\n]*with --on, its credential alone travels with the run/.test(
         runHelp,
       ),

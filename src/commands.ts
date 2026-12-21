@@ -68,6 +68,7 @@ export const TOOL_COMMANDS: Record<string, readonly string[]> = {
   agentry_agent_compact: ["agent compact"],
   agentry_agent_grant: ["agent grant"],
   // The model alone (--model); the rest of configure stays with the person.
+  agentry_agent_sites: ["agent configure", "agent show"],
   agentry_agent_model: ["agent configure", "agent show", "models list", "runhost model"],
 };
 
@@ -165,6 +166,7 @@ export const TERMINAL_ONLY: Record<string, string> = {
   "destinations add": SIGN_IN,
   "destinations default": RUN_DEFAULTS,
   "harness use": RUN_DEFAULTS,
+  "harness overseer": RUN_DEFAULTS,
   "destinations remove": SIGN_IN,
   "schedule add": SCHEDULE_EDIT,
   "schedule edit": SCHEDULE_EDIT,

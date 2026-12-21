@@ -58,6 +58,7 @@ files
 files ensure
 fork
 harness
+harness overseer
 harness use
 info
 init

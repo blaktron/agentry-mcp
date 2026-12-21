@@ -194,6 +194,17 @@ export function registerRunTools(d: Driver): void {
               "With `on` it is one of this computer's saved models, and its credential alone travels with the run (CLI v0.7.39 or later); " +
               "the runhost's own saved models are for agentry_agent_model's on, not a run's.",
           ),
+        overseer: z
+          .string()
+          .optional()
+          .describe(
+            "The saved model to use as the Agentry harness's overseer for this run, by its name or id (see agentry_models_list; " +
+              "`--overseer`), or `off` for none: a second model that reads the whole run and writes its summaries, words " +
+              "messages for a run going round in circles and reads a turn's end against the task. The run's whole conversation is " +
+              "sent to that model's provider, and its requests count in the run's cost. Pass it only when the person asked; " +
+              "otherwise the computer's own setting decides (`agentry harness overseer`, which is a terminal command: no tool sets it). " +
+              "Needs the Agentry harness, and a model whose context window is as large as the run's model's.",
+          ),
         out: z
           .string()
           .optional()

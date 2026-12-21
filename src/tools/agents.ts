@@ -18,6 +18,7 @@ import {
   agentSend,
   agentSteer,
   agentShow,
+  agentSites,
   agentStart,
   agentStop,
   agentTasks,
@@ -329,7 +330,7 @@ export function registerAgentTools(d: Driver): void {
         entry: z
           .string()
           .describe(
-            "The roster entry's id, as agentry_agent_show lists it: `share`, `knowledge:<pack>`, `server:<id>` (the person's or an offered one) and an offered server's `server:<id>:writes`, `skill:<name>`, `secret:<NAME>`, a registry agent's subagent `subagent:<ns>/<name>` and its `subagent:<ns>/<name>:ask` switch (which asks the person before each run), the Assistant's `heartbeat`, `meetings` (which needs `heartbeat` on first) and `calendar:<name>` (a calendar feed), an agent's applications on the person's computer `desktop:<id>` (any application's id, such as `desktop:blender` or `desktop:my-cad`), their code agreement `desktop:<id>:exec` and `desktop:computer` (computer use; CLI v0.7.34 or later), and the Coding agent's `account:<host>`, `commands`, `egress`, `browser`, `dependency-scan`, `devhost` and `port:<name>`.",
+            "The roster entry's id, as agentry_agent_show lists it: `share`, `knowledge:<pack>`, `server:<id>` (the person's or an offered one) and an offered server's `server:<id>:writes`, `skill:<name>`, `secret:<NAME>`, a registry agent's subagent `subagent:<ns>/<name>` and its `subagent:<ns>/<name>:ask` switch (which asks the person before each run), the Assistant's `heartbeat`, `meetings` (which needs `heartbeat` on first) and `calendar:<name>` (a calendar feed), an agent's applications on the person's computer `desktop:<id>` (any application's id, such as `desktop:blender` or `desktop:my-cad`), their code agreement `desktop:<id>:exec` and `desktop:computer` (computer use; CLI v0.7.34 or later), an agent's `web`, `browser` and `fetch` (off until the person agrees; the browser and fetch reach public websites and addresses only, from a list the person sets with agentry_agent_sites) and `unreviewed` (Without AI Review: what the web tools, browser and fetch bring back reaches the agent unread by AI Review, and the browser runs only with it on; show the person its sentence in full and never switch it on unasked), and the Coding agent's `account:<host>`, `commands`, `egress`, `browser`, `dependency-scan`, `devhost` and `port:<name>`.",
           ),
         on: z.boolean().describe("true switches it on, false off."),
         confirm: z
@@ -345,6 +346,45 @@ export function registerAgentTools(d: Driver): void {
       },
     },
     (a) => guard("agentry_agent_grant", () => agentGrant(d, a)),
+  );
+
+  registerTool(
+    d.server,
+    "agentry_agent_sites",
+    {
+      description:
+        "Limit a persistent agent's browser or fetch to the hosts the person lists, or take hosts off the list " +
+        "(`agentry agent configure <name> --browser-site|--fetch-site <host> --json`), in two calls. A browser or a " +
+        "fetch with no list reaches any public address. Without `confirm`: the entry, the sentence the person " +
+        "agreed to, its list now and the change asked for, with a `digest`; nothing changes. Show the person the " +
+        "list before and after and only when they agree call again with `confirm` set to that digest. A host is a " +
+        "name such as api.example.com, or `*.example.com` for a host and its subdomains. Removing a host narrows " +
+        "the list; adding one to a list, or emptying it, widens what the agent reaches, so it asks the person's " +
+        "agreement again. Switching the browser or fetch on or off, and Without AI Review, are " +
+        "agentry_agent_grant's. A list is the person's own setting and never part of an agent's release.",
+      inputSchema: {
+        name,
+        runhost: on,
+        entry: z.enum(["browser", "fetch"]).describe("Which entry's list: `browser` or `fetch`."),
+        add: z
+          .array(z.string())
+          .max(64)
+          .optional()
+          .describe("Hosts to add: api.example.com or *.example.com."),
+        remove: z.array(z.string()).max(64).optional().describe("Hosts to take off the list."),
+        confirm: z
+          .string()
+          .optional()
+          .describe("The `digest` a preview of this exact call returned. Omit to preview."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (a) => guard("agentry_agent_sites", () => agentSites(d, a)),
   );
 
   registerTool(
