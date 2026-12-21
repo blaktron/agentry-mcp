@@ -143,6 +143,32 @@ export async function agentList(d: Driver, a: AgentListArgs = {}): Promise<CallT
   );
 }
 
+export interface AgentMessengersArgs {
+  name: string;
+  on?: string;
+}
+
+/**
+ * agentry_agent_messengers: the messengers a persistent agent is reached on,
+ * each one's account, switch, pairing and connection, from
+ * `agent messenger list --json`. It never carries a credential; adding,
+ * pairing, testing and removing a messenger stay in a terminal.
+ */
+export async function agentMessengers(d: Driver, a: AgentMessengersArgs): Promise<CallToolResult> {
+  const refused = needsAgents(d, "agentry_agent_messengers");
+  if (refused) return refused;
+  if (!d.features.agentMessengers)
+    return text(
+      "agentry_agent_messengers: this agentry CLI has no messengers for a persistent agent (no `agent messenger list`). " +
+        "Update the CLI (https://secureagentry.net/download); the server never updates it for you.",
+      true,
+    );
+  return d.run(
+    "agentry_agent_messengers",
+    onRunhost(d, ["agent", "messenger", "list", agentName(a.name), "--json"], a.on),
+  );
+}
+
 export interface AgentShowArgs {
   name: string;
   transcript?: number;

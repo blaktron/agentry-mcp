@@ -14,6 +14,7 @@ import {
   agentGrant,
   agentInstall,
   agentList,
+  agentMessengers,
   agentModel,
   agentSend,
   agentSteer,
@@ -100,6 +101,27 @@ export function registerAgentTools(d: Driver): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (a) => guard("agentry_agent_show", () => agentShow(d, a)),
+  );
+
+  registerTool(
+    d.server,
+    "agentry_agent_messengers",
+    {
+      description:
+        "List the messengers a persistent agent is reached on (`agentry agent messenger list <name> --json`): " +
+        "for each, its `kind` and `title` (Telegram, Discord, Slack, Matrix), the `account` and `name` of the bot " +
+        "or account the person made on that service, its `server` where the kind has one, whether it is switched " +
+        "`on`, whether a person is `paired` (and `pairedAt`) or a pairing code is taken (`pairing`, until " +
+        "`pairingUntil`), its `connection` while the agent runs (connecting, connected, or why not; empty while " +
+        "the agent is stopped), `refused` when the runner policy does not let it run, and its roster `entry` " +
+        "(`messenger:<kind>`, which agentry_agent_grant switches). No credential is ever in it. Adding a " +
+        "messenger, pairing an account, testing one and removing one take a credential, a code the person sends " +
+        "from their own account or a message sent to them, so they stay in a terminal or the desktop: " +
+        "`agentry agent messenger add|pair|test|remove`. Needs a CLI with `agent messenger list`.",
+      inputSchema: { name, on },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (a) => guard("agentry_agent_messengers", () => agentMessengers(d, a)),
   );
 
   registerTool(
@@ -330,7 +352,7 @@ export function registerAgentTools(d: Driver): void {
         entry: z
           .string()
           .describe(
-            "The roster entry's id, as agentry_agent_show lists it: `share`, `knowledge:<pack>`, `server:<id>` (the person's or an offered one) and an offered server's `server:<id>:writes`, `skill:<name>`, `secret:<NAME>`, a registry agent's subagent `subagent:<ns>/<name>` and its `subagent:<ns>/<name>:ask` switch (which asks the person before each run), the Assistant's `heartbeat`, `meetings` (which needs `heartbeat` on first) and `calendar:<name>` (a calendar feed), an agent's applications on the person's computer `desktop:<id>` (any application's id, such as `desktop:blender` or `desktop:my-cad`), their code agreement `desktop:<id>:exec` and `desktop:computer` (computer use; CLI v0.7.34 or later), an agent's `web`, `browser` and `fetch` (off until the person agrees; the browser and fetch reach public websites and addresses only, from a list the person sets with agentry_agent_sites) and `unreviewed` (Without AI Review: what the web tools, browser and fetch bring back reaches the agent unread by AI Review, and the browser runs only with it on; show the person its sentence in full and never switch it on unasked), and the Coding agent's `account:<host>`, `commands`, `egress`, `browser`, `dependency-scan`, `devhost` and `port:<name>`.",
+            "The roster entry's id, as agentry_agent_show lists it: `share`, `knowledge:<pack>`, `server:<id>` (the person's or an offered one) and an offered server's `server:<id>:writes`, `skill:<name>`, `secret:<NAME>`, `messenger:<kind>` (a messenger the person added in a terminal; agentry_agent_messengers lists them), a registry agent's subagent `subagent:<ns>/<name>` and its `subagent:<ns>/<name>:ask` switch (which asks the person before each run), the Assistant's `heartbeat`, `meetings` (which needs `heartbeat` on first) and `calendar:<name>` (a calendar feed), an agent's applications on the person's computer `desktop:<id>` (any application's id, such as `desktop:blender` or `desktop:my-cad`), their code agreement `desktop:<id>:exec` and `desktop:computer` (computer use; CLI v0.7.34 or later), an agent's `web`, `browser` and `fetch` (off until the person agrees; the browser and fetch reach public websites and addresses only, from a list the person sets with agentry_agent_sites) and `unreviewed` (Without AI Review: what the web tools, browser and fetch bring back reaches the agent unread by AI Review, and the browser runs only with it on; show the person its sentence in full and never switch it on unasked), and the Coding agent's `account:<host>`, `commands`, `egress`, `browser`, `dependency-scan`, `devhost` and `port:<name>`.",
           ),
         on: z.boolean().describe("true switches it on, false off."),
         confirm: z

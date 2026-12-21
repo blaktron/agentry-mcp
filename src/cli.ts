@@ -62,6 +62,8 @@ export interface CliFeatures {
   agentModels: boolean;
   /** `agent configure --browser-site` and `--fetch-site`: the hosts a persistent agent's browser or fetch may reach. */
   agentSiteLists: boolean;
+  /** `agent messenger list --json`: the messengers a persistent agent is reached on. */
+  agentMessengers: boolean;
   /** `run --on --model` and `runhost model <runhost> --json`: a run on a saved model, and the saved models a runhost holds. */
   runhostModels: boolean;
   /** `agent configure --on --model`: an agent on a runhost moved to a saved model the runhost holds. */
@@ -96,6 +98,7 @@ export const ALL_FEATURES: CliFeatures = {
   overseer: true,
   agentModels: true,
   agentSiteLists: true,
+  agentMessengers: true,
   runhostModels: true,
   agentRunhostModels: true,
   managedSettings: true,
@@ -130,6 +133,7 @@ export const FEATURE_TOOLS: Record<keyof CliFeatures, string> = {
   overseer: "agentry_run's and agentry_session_start's overseer",
   agentModels: "agentry_agent_model",
   agentSiteLists: "agentry_agent_sites",
+  agentMessengers: "agentry_agent_messengers",
   runhostModels:
     "agentry_models_list's on, and agentry_run's and agentry_session_start's model with on",
   agentRunhostModels: "agentry_agent_model's on",
@@ -435,6 +439,10 @@ export async function checkCli(
   const schedulesHelp = await runCli(bin, ["runhost", "schedules", "--help"], {
     timeoutMs: 10_000,
   });
+  // A CLI without the command prints the help of `agent`, which names no messengers.
+  const messengerHelp = await runCli(bin, ["agent", "messenger", "list", "--help"], {
+    timeoutMs: 10_000,
+  });
   const configureHelp = await runCli(bin, ["agent", "configure", "--help"], { timeoutMs: 10_000 });
   // A CLI without the command prints the root's help, which names no `managed show`.
   const managedHelp = await runCli(bin, ["managed", "show", "--help"], { timeoutMs: 10_000 });
@@ -485,6 +493,9 @@ export async function checkCli(
       agentSiteLists:
         /--browser-site stringArray/.test(configureHelp.stdout + configureHelp.stderr) &&
         /--fetch-site stringArray/.test(configureHelp.stdout + configureHelp.stderr),
+      agentMessengers: /agent messenger list <name>/.test(
+        messengerHelp.stdout + messengerHelp.stderr,
+      ),
       runhostModels: /--model\b[^\n]*with --on, its credential alone travels with the run/.test(
         runHelp,
       ),

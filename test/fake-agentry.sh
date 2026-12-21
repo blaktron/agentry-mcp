@@ -61,6 +61,7 @@
 #   FAKE_NO_AGENT_PLAN  set to make `agent install --help` omit --plan (a CLI without agent install --plan)
 #   FAKE_NO_SAVED_MODELS  set to make `run --help` omit --model (a CLI without saved model runs)
 #   FAKE_NO_OVERSEER  set to make `run --help` omit --overseer (a CLI before the overseer)
+#   FAKE_NO_MESSENGERS  set to make `agent messenger list --help` print the parent's help (a CLI without messengers)
 #   FAKE_NO_SITE_LISTS  set to make `agent configure --help` omit --browser-site and --fetch-site
 #   FAKE_BROWSER_SITES  one host the assistant's browser entry lists as its site list
 #   FAKE_NO_AGENT_MODELS  set to make `agent configure --help` omit --model (a CLI before agents named saved models)
@@ -122,6 +123,9 @@ fi
 if [ "${1:-}" = "managed" ] && [ "${2:-}" = "show" ] && [ "${3:-}" = "--help" ]; then
   if [ -n "${FAKE_NO_MANAGED:-}" ]; then echo "Usage: agentry [command]"; else printf 'Usage:\n  agentry managed show [flags]\n'; fi; exit 0
 fi
+if [ "${1:-}" = "agent" ] && [ "${2:-}" = "messenger" ] && [ "${3:-}" = "list" ] && [ "${4:-}" = "--help" ]; then
+  if [ -n "${FAKE_NO_MESSENGERS:-}" ]; then echo "Usage: agentry agent [command]"; else echo "Usage: agentry agent messenger list <name> [flags]"; fi; exit 0
+fi
 if [ "${1:-}" = "agent" ] && [ "${2:-}" = "uninstall" ] && [ "${3:-}" = "--help" ]; then
   if [ -n "${FAKE_NO_AGENT_INSTALL:-}" ]; then echo "Usage: agentry agent [command]"; else echo "Usage: agentry agent uninstall <name> [flags]"; fi; exit 0
 fi
@@ -150,6 +154,11 @@ if [ "$1" = "agent" ]; then
   agent_model='{"savedModel":{"id":"71903d13","name":"anthropic"},"model":"anthropic/claude-sonnet-5-5","followsDefault":true}'
   [ -n "${FAKE_AGENT_MODEL_FILE:-}" ] && [ -f "$FAKE_AGENT_MODEL_FILE" ] && agent_model=$(cat "$FAKE_AGENT_MODEL_FILE")
   case "$2" in
+    messenger)
+      case "$3" in
+        list) printf '{"agent":"%s","messengers":[{"kind":"telegram","title":"Telegram","account":"123456","name":"@assistant_bot","on":true,"paired":true,"pairedAt":"2026-12-01T10:00:00Z","connection":"connected","entry":"messenger:telegram"},{"kind":"matrix","title":"Matrix","account":"@agent:example.org","name":"@agent:example.org","server":"https://matrix.example.org","on":false,"paired":false,"pairing":true,"pairingUntil":"2026-12-01T10:10:00Z","refused":"the policy allows no Matrix","entry":"messenger:matrix"}]}\n' "$4" ;;
+        *) echo "fake: agent messenger $3" >&2; exit 2 ;;
+      esac ;;
     list) echo '[{"agent":"main","displayName":"Agentry Helper","state":"desktop only","desktopOnly":true},{"agent":"assistant","displayName":"Assistant","state":"stopped"}]' ;;
     show)
       case "$3" in
