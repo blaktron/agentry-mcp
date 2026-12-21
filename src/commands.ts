@@ -69,6 +69,8 @@ export const TOOL_COMMANDS: Record<string, readonly string[]> = {
   agentry_agent_grant: ["agent grant"],
   // The model alone (--model); the rest of configure stays with the person.
   agentry_agent_sites: ["agent configure", "agent show"],
+  // Only the listing: adding, pairing, testing and removing a messenger take its credential or reach its service.
+  agentry_agent_messengers: ["agent messenger list"],
   agentry_agent_model: ["agent configure", "agent show", "models list", "runhost model"],
 };
 
@@ -88,7 +90,7 @@ const RUNHOST_ADMIN =
 const RUNHOST_JOBS =
   "follows or collects a job on a remote runhost; agentry_run with `on` starts and follows its own runs";
 const AGENT_SETUP =
-  "configures a persistent agent's accounts, messengers, skills or secrets, each of which takes a sign-in, a key or a file the person holds";
+  "configures a persistent agent's accounts, messengers, skills or secrets, each of which takes a sign-in, a key or a file the person holds; a messenger's credential is typed where the person sees the prompt, and its pairing code is sent from the person's own account";
 const LOCAL_STORE =
   "deletes, downloads, exports or imports a kept pack, voice, design or memory on this computer; the person does it in a terminal or the desktop";
 const PROFILES = "changes the stored MCP profiles, which hold the keys a QuickAgent's servers use";
@@ -195,7 +197,6 @@ export const TERMINAL_ONLY: Record<string, string> = {
   "agent skill list": AGENT_SETUP,
   "agent skill add": AGENT_SETUP,
   "agent skill remove": AGENT_SETUP,
-  "agent messenger list": AGENT_SETUP,
   "agent messenger add": AGENT_SETUP,
   "agent messenger remove": AGENT_SETUP,
   "agent messenger pair": AGENT_SETUP,
