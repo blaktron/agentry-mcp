@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           cache: npm
 
       # The fork-guard check parses the workflows with PyYAML; setup-python
@@ -44,7 +44,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      - run: python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3
+      - run: python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
 
       - name: No fork-reachable job on a self-hosted runner
         run: npm run workflows-check
@@ -93,7 +93,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           cache: npm
 
       - name: Package twice and compare
@@ -120,7 +120,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           cache: npm
           cache-dependency-path: secureagentry-mcp/package-lock.json
 
