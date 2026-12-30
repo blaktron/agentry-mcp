@@ -182,6 +182,7 @@ async function execute(
   };
   const summary = operationSummary(tool, a, paths, sourceFacts, ready);
   const facts = { ...operation, readiness: ready, summary };
+  const ask = `Execute ${tool}? Inputs: ${paths.join(", ") || "text in the operation"}.${sourceFacts.fetches?.length ? ` Fetched first: ${sourceFacts.fetches.map((f) => f.address).join(", ")}.` : ""} Output: ${a.out}. Budget: ${a.timeoutSeconds}s. Model and review/search charges may apply. ${readinessWords(ready).join(" ")}`;
   if (a.confirm === undefined)
     return previewText(
       {
@@ -192,10 +193,11 @@ async function execute(
         note: "Operation preview, not a compiled CLI run plan. The CLI's embedded built-in runs with the named inputs and policy, uses the person's model and review keys, and can incur model/search charges. Review the input paths, web choice, output and budgets before confirming.",
       },
       facts,
+      ask,
     );
   const consent = await confirmed(d.server, tool, a.confirm, facts, {
     unsigned: false,
-    ask: `Execute ${tool}? Inputs: ${paths.join(", ") || "text in the operation"}.${sourceFacts.fetches?.length ? ` Fetched first: ${sourceFacts.fetches.map((f) => f.address).join(", ")}.` : ""} Output: ${a.out}. Budget: ${a.timeoutSeconds}s. Model and review/search charges may apply. ${readinessWords(ready).join(" ")}`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   // These commands have no terminal capability gate and take no bypass
@@ -339,7 +341,7 @@ export function registerAuthorTools(d: Driver): void {
     "agentry_knowledge_build",
     {
       description:
-        "Create or extend a Knowledge pack with agentry knowledge create/add --output-format json (the Creator). Two calls: operation preview (summary in words, readiness from `agentry doctor`, digest) and confirm; a build that ends in a failure class is a tool error carrying the envelope. Sources are files, git repositories (repos, https with @ref), file addresses (urls), a brief file, or any mix; the CLI fetches each repository or address before the run, through a proxy to its host alone, and the preview lists them. The explicit web choice is shown before the model runs. Returns the build report, the sources it fetched, and receipts. A private repository's token is the one a terminal build saved for its host in the system keychain; the server never takes one. Account upload/export/delete stay in a terminal.",
+        "Create or extend a Knowledge pack with agentry knowledge create/add --output-format json (the Creator). Two calls: operation preview (summary in words, readiness from `agentry doctor`, digest) and confirm; a build that ends in a failure class is a tool error carrying the envelope. Sources are files, git repositories (repos, https with @ref), file addresses (urls), a brief file, or any mix; the CLI fetches each repository or address before the run, through a proxy to its host alone, and the preview lists them. The explicit web choice is shown before the model runs. Returns the build report, the sources it fetched, and receipts. An add whose sources say nothing the pack does not hold already succeeds with an empty `written` and `knowledge.nothingNew`, the Creator's one line of why (CLI 0.7.78 or later; an older one ends it as a failure). A private repository's token is the one a terminal build saved for its host in the system keychain; the server never takes one. Account upload/export/delete stay in a terminal.",
       inputSchema: {
         ...common,
         timeoutSeconds: common.timeoutSeconds.default(3600),

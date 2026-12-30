@@ -172,7 +172,10 @@ The persistent agent tools take `on` too (CLI v0.7.14 or later):
 `agentry_agent_stop`, `agentry_agent_send`, `agentry_agent_steer` and
 `agentry_agent_tasks` drive the agent on that runhost (`agentry agent … --on <name>`), where it runs under the
 runhost's service on the runhost's own model. `agentry_agent_grant` names the
-runhost `runhost`, because its `on` is the switch. Giving the runhost its
+runhost `runhost`, because its `on` is the switch, and so does
+`agentry_agent_sites`. The preview of a start that needs agreement, a switch, a
+host list or a model says which computer it is for in `computer`, and its
+`digest` confirms the change on that computer only. Giving the runhost its
 agents' model (`agentry runhost model <name> --provider …`, an API key) and
 storing an agent's secret or git host account there (`agentry agent secret set
 --on`, `agentry agent configure --account --on`) stay in a terminal, because
@@ -197,14 +200,16 @@ when the runhost's is newer.
 
 Writing and running tools take two calls. The first, without `confirm`, runs
 the CLI's plan mode, writes nothing and returns what consent would cover plus
-a `digest`: an HMAC-SHA-256, under a key only the server process holds, over
-exactly those facts. The second carries that digest. The server plans again,
+a `question`, the words the person is asked with, and a `digest`: an
+HMAC-SHA-256, under a key only the server process holds, over exactly those
+facts and that question. The second carries that digest. The server plans again,
 refuses if anything changed, and only then runs the command. `--yes`,
 `--allow-unsigned` and `--allow-unscanned` reach the CLI from no other path
 (CI checks this). An unsigned release needs `acceptUnsigned: true` on the
 confirm, an unscanned one `acceptUnscanned: true`; other refusals stop the
 confirm. When the host supports MCP elicitation, the server also asks the
-person before the write.
+person the preview's `question` before the write; a host that asks in its own
+way can show the same words.
 
 | Tool                     | Runs                                                                 | Returns                                                           |
 | ------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -312,21 +317,25 @@ A run blocks its tool call until it ends, which can be many minutes. When
 the host cancels the call, the server sends the CLI SIGINT, as Ctrl-C would,
 so its teardown runs and its receipts and envelope are written; MCP delivers
 no result for a cancelled call, so the envelope is kept under a run id and
-`agentry_run_status` (without an id) lists it. A confirm with `detach: true`
-starts the run in its own process group and returns its id at once; the run
-writes to `out`, or to `./agentry-out/<ns>-<name>-<id>` under the working
-folder, and goes on if the server stops. `agentry_run_status` reports its
+`agentry_run_status` (without an id) lists it. When the host goes away, by a
+signal or by closing the server's standard input, the server ends every run a
+call waits on and an open chat the same way, lets a short command it is running
+finish, and leaves once all that is done; a run finishes its teardown even when
+the server is killed meanwhile. A confirm with `detach: true` returns the run's
+id at once; the run writes to `out`, or to `./agentry-out/<ns>-<name>-<id>`
+under the working folder, and goes on if the server stops. `agentry_run_status` reports its
 progress (the narration's line count and tail) while it runs and, once it
 ends, the same result the blocking call returns: the envelope, the
 deliverables, a failure class as a tool error. `agentry_run_cancel` sends it
-SIGINT and waits up to `waitSeconds` for the envelope. The digest is the same
-for a waited and a detached start: `detach` is not among the consent facts.
+SIGINT and waits up to `waitSeconds` for the envelope; a run an earlier server
+started gets it only while its process is still the one its record names. The
+digest is the same for a waited and a detached start: `detach` is not among the consent facts.
 `agentry_draft`, `agentry_review`, `agentry_knowledge_build` and
 `agentry_voice_build` and `agentry_report_design_build` take `detach` too. Every run leaves a record under
 `AGENTRY_MCP_STATE` (default `~/.agentry/mcp`), so a server started later
 reports a run it did not start by its process and its files: still running,
 ended with the envelope read from the run's stdout file or the output
-folder's `result.json`, or lost when its process is gone and it wrote no
+folder's `result.json` (never one that was there before the run), or lost when its process is gone and it wrote no
 result. Records of ended runs are removed after 14 days.
 
 A run's deliverables, the files it was for, come back after the envelope.
@@ -501,13 +510,13 @@ Knowledge and Voice metadata; the confirm re-reads those facts and refuses
 changes. These runs use the person's keys and can incur model, AI Review and
 search charges.
 
-| Tool                          | Runs                                                      | Returns                                                                                                                     |
-| ----------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `agentry_draft`               | `agentry draft --output-format json`                      | the operation's summary, readiness and facts with a `digest`, then the draft/package and receipts                           |
-| `agentry_review`              | `agentry review DIR --json`                               | the same preview, then the Examiner report and expected or undetermined gate outcome                                        |
-| `agentry_knowledge_build`     | `agentry knowledge create/add --output-format json`       | the same preview (the sources it will fetch among the facts), then the Creator build report and receipts                    |
-| `agentry_voice_build`         | `agentry voice create/improve/edit --output-format json`  | the same preview, then the Voice Writer build report, each page's outcome, receipts                                         |
-| `agentry_report_design_build` | `agentry report-design design/cover --output-format json` | the same preview, then the Report Designer's result (`reportDesign`: name, cover, previews, where it was written), receipts |
+| Tool                          | Runs                                                      | Returns                                                                                                                                            |
+| ----------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentry_draft`               | `agentry draft --output-format json`                      | the operation's summary, readiness and facts with a `digest`, then the draft/package and receipts                                                  |
+| `agentry_review`              | `agentry review DIR --json`                               | the same preview, then the Examiner report and expected or undetermined gate outcome                                                               |
+| `agentry_knowledge_build`     | `agentry knowledge create/add --output-format json`       | the same preview (the sources it will fetch among the facts), then the Creator build report and receipts, or why an add found nothing new to write |
+| `agentry_voice_build`         | `agentry voice create/improve/edit --output-format json`  | the same preview, then the Voice Writer build report, each page's outcome, receipts                                                                |
+| `agentry_report_design_build` | `agentry report-design design/cover --output-format json` | the same preview, then the Report Designer's result (`reportDesign`: name, cover, previews, where it was written), receipts                        |
 
 A knowledge build takes git repositories (`repos`, https, with `@ref` for a
 branch, tag or commit) and file addresses (`urls`) beside its files, and a

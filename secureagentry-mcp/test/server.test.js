@@ -472,3 +472,47 @@ test("read-only mode refuses writes through the catalog tool too", async () => {
   assert.equal(fetchImpl.calls.length, 0);
   await close();
 });
+
+test("a server version's check is said in plain words, whichever word the registry has for it", async () => {
+  const scan = (status, advisories = []) => ({
+    ecosystem: "npm",
+    package: "p",
+    version: "1.0.0",
+    status,
+    advisories,
+    lastCheckedAt: "2026-12-29T12:00:00Z",
+  });
+  const advisory = { id: "GHSA-1", severity: "low", summary: "s" };
+  const clear = "no known advisories (checked 2026-12-29)";
+  for (const [record, want] of [
+    [scan("not_affected"), clear],
+    [scan("safe"), clear],
+    [scan("vulnerable", [advisory]), "known advisories"],
+    [scan("error", [advisory]), "the registry's last lookup failed; it last knew advisories"],
+    [scan("error"), "the registry's last lookup failed; it knows no advisories"],
+    [scan("cleared"), 'an answer this server does not know ("cleared")'],
+  ]) {
+    const fetchImpl = stubRegistry({ "GET /api/v1/mcp-servers/scan": record });
+    const { client, close } = await connect({}, fetchImpl);
+    const text = await callText(client, "agentry_execute_action", {
+      actionId: "getMcpServerScan",
+      queryParams: { ecosystem: "npm", package: "p", version: "1.0.0" },
+    });
+    assert.ok(text.includes(`\n\nThe registry's check of this version: ${want}.\n`), text);
+    if (want !== clear) assert.doesNotMatch(text, /no known advisories/);
+    // The registry's own answer stays as it was given.
+    assert.ok(text.includes(`"status": "${record.status}"`), text);
+    await close();
+  }
+});
+
+test("an answer that is no scan record gets no words of its own", async () => {
+  const fetchImpl = stubRegistry({ "GET /api/v1/mcp-servers/scan": { ok: true } });
+  const { client, close } = await connect({}, fetchImpl);
+  const text = await callText(client, "agentry_execute_action", {
+    actionId: "getMcpServerScan",
+    queryParams: { ecosystem: "npm", package: "p", version: "1.0.0" },
+  });
+  assert.doesNotMatch(text, /The registry's check of this version/);
+  await close();
+});

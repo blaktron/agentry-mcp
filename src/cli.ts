@@ -194,8 +194,6 @@ export interface CliOptions {
    * cancelled the call, so the CLI gets SIGINT and its teardown runs.
    */
   signal?: AbortSignal;
-  /** Called once the process is started, with its id; a run that can be cancelled later needs it. */
-  onSpawn?: (pid: number | undefined) => void;
 }
 
 /**
@@ -265,7 +263,6 @@ export function runCli(bin: string, argv: string[], opts: CliOptions = {}): Prom
       env: { ...process.env, ...opts.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    opts.onSpawn?.(child.pid);
     let stdout = "";
     let stderr = "";
     let settled = false;

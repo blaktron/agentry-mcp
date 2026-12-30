@@ -715,6 +715,17 @@ export async function runConsent(
     summary,
   };
 
+  const ask =
+    `${mode === "interactive" ? "Start a session with" : "Run"} ${plan.ref}${a.on !== undefined ? ` on the remote runhost ${a.on}` : ""} (${plan.mode}` +
+    `${mode === "interactive" ? "" : `, up to ${timeoutSeconds}s`})? Contract: ${canonical(plan.contract)}. ` +
+    `${a.model !== undefined ? `${modelWords(plan)} ` : ""}` +
+    `${overseerWords(a) ? `${overseerWords(a)} ` : ""}` +
+    `${runhostModelWords(a) ? `${runhostModelWords(a)} ` : ""}` +
+    `${a.deliverTo !== undefined ? `Copies its deliverables to ${a.deliverTo}. ` : ""}` +
+    `${sends.destinations.length ? `Sends its result and deliverables to ${sends.destinations.join(", ")}. ` : ""}` +
+    `${secrets.length ? `Signs in with: ${secrets.map(describeSignIn).join("; ")}. ` : ""}` +
+    `Attestation: ${plan.attestation}.${plan.reason ? ` The CLI would ask because: ${plan.reason}.` : ""} ` +
+    readinessWords(ready).join(" ");
   if (a.confirm === undefined) {
     return previewText(
       {
@@ -732,6 +743,7 @@ export async function runConsent(
         writes: false,
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, tool, a.confirm, facts, {
@@ -740,17 +752,7 @@ export async function runConsent(
     unscanned,
     acceptUnscanned: a.acceptUnscanned,
     refusals,
-    ask:
-      `${mode === "interactive" ? "Start a session with" : "Run"} ${plan.ref}${a.on !== undefined ? ` on the remote runhost ${a.on}` : ""} (${plan.mode}` +
-      `${mode === "interactive" ? "" : `, up to ${timeoutSeconds}s`})? Contract: ${canonical(plan.contract)}. ` +
-      `${a.model !== undefined ? `${modelWords(plan)} ` : ""}` +
-      `${overseerWords(a) ? `${overseerWords(a)} ` : ""}` +
-      `${runhostModelWords(a) ? `${runhostModelWords(a)} ` : ""}` +
-      `${a.deliverTo !== undefined ? `Copies its deliverables to ${a.deliverTo}. ` : ""}` +
-      `${sends.destinations.length ? `Sends its result and deliverables to ${sends.destinations.join(", ")}. ` : ""}` +
-      `${secrets.length ? `Signs in with: ${secrets.map(describeSignIn).join("; ")}. ` : ""}` +
-      `Attestation: ${plan.attestation}.${plan.reason ? ` The CLI would ask because: ${plan.reason}.` : ""} ` +
-      readinessWords(ready).join(" "),
+    ask,
   });
   if (!isConsent(ok)) return ok;
   return { consent: ok, plan, timeoutSeconds };
@@ -760,9 +762,9 @@ export async function runConsent(
  * agentry_run: the consent above, then one CLI process. Blocking, the
  * server waits on it and a cancel from the host (the request's signal)
  * sends the CLI SIGINT, so its teardown runs and its envelope is kept under
- * the run's id for agentry_run_status. Detached, the run is started in its
- * own process group and its id comes back at once. The consent is the same
- * either way: `detach` is not among the digest's facts.
+ * the run's id for agentry_run_status. Detached, its id comes back at once
+ * and the run outlives this server. The consent is the same either way:
+ * `detach` is not among the digest's facts.
  */
 export async function run(d: Driver, a: RunArgs, extra: Extra): Promise<CallToolResult> {
   const c = await runConsent(d, a, "autonomous", "agentry_run");

@@ -478,7 +478,8 @@ export function registerRunTools(d: Driver): void {
         "to waitSeconds for the end and returns the run as agentry_run_status would: cancelled with the CLI's " +
         "envelope (the class it reports, `cancelled: true` beside it), or still running if the teardown is not " +
         "done yet, in which case call agentry_run_status again. A run started by an earlier server process is " +
-        "signalled by its process id. Cancel only when the person asks.",
+        "signalled only while its process is still the one the record names; where that cannot be told, nothing " +
+        "is signalled and `note` says so. Cancel only when the person asks.",
       inputSchema: {
         id: z.string().describe("The run id a detached start or agentry_run_status returned."),
         waitSeconds: z
@@ -500,6 +501,7 @@ export function registerRunTools(d: Driver): void {
       guard("agentry_run_cancel", async () => {
         const s = await d.runs.cancel(a.id);
         if (!s) throw new ArgumentError(noSuchRun(a.id));
+        if (s.record.state === "running" && !s.record.cancelRequested) return statusResult(d, s);
         const waited = await d.runs.waitForEnd(a.id, (a.waitSeconds ?? 30) * 1000, extra.signal);
         return statusResult(d, waited ?? s);
       }),
@@ -642,6 +644,7 @@ async function runExport(d: Driver, a: ExportArgs): Promise<ReturnType<typeof to
   flag(argv, "out", out);
   argv.push("--json");
   const facts = { tool, argv, run: { dir: run.dir, runId: run.runId ?? null }, file, replaces };
+  const ask = `Write the run in ${run.dir} as a trajectory to ${file}${replaces ? ", replacing the file there" : ""}?`;
   if (a.confirm === undefined)
     return previewText(
       {
@@ -665,10 +668,11 @@ async function runExport(d: Driver, a: ExportArgs): Promise<ReturnType<typeof to
           (replaces ? " A file is there already and is replaced." : ""),
       },
       facts,
+      ask,
     );
   const consent = await confirmed(d.server, tool, a.confirm, facts, {
     unsigned: false,
-    ask: `Write the run in ${run.dir} as a trajectory to ${file}${replaces ? ", replacing the file there" : ""}?`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   return d.run(tool, argv);

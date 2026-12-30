@@ -101,6 +101,19 @@ test("Knowledge web choice and Voice edit samples reach the CLI only after confi
   assert.equal(last[last.indexOf("--file") + 1], f.file);
 });
 
+test("a Knowledge build that finds nothing new is a result with its reason, not a failure", async () => {
+  const f = fixture();
+  const { client } = await connect({ FAKE_NOTHING_NEW: "1" });
+  const args = { action: "add", name: "notes", files: [f.file], web: false, out: f.out };
+  const p = await preview(client, "agentry_knowledge_build", args);
+  const done = await call(client, "agentry_knowledge_build", { ...args, confirm: p.digest });
+  assert.equal(done.isError, undefined, done.content[0].text);
+  const { result, exitClass } = JSON.parse(done.content[0].text);
+  assert.equal(exitClass, "ok");
+  assert.deepEqual(result.knowledge.written, []);
+  assert.match(result.knowledge.nothingNew, /already holds/);
+});
+
 test("a declined authoring elicitation and symlink input never execute", async () => {
   const f = fixture();
   const { client } = await connect({ FAKE_WRITES: f.writes }, {}, "decline");

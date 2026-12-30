@@ -9,7 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { ArgumentError } from "./argv.js";
-import { ALL_FEATURES, runCli, type CliFeatures, type CliOptions } from "./cli.js";
+import { ALL_FEATURES, runCli, type CliFeatures, type CliOptions, type CliResult } from "./cli.js";
 import { toToolResult } from "./envelope.js";
 import { RunRegistry } from "./runs.js";
 import type { ProtocolSession } from "./session.js";
@@ -52,10 +52,52 @@ export class Driver {
     return this.defaults.cwd;
   }
 
+  /** The commands a call waits on now, runs aside. */
+  private readonly commands = new Set<Promise<CliResult>>();
+  private readonly closing = new AbortController();
+
+  /** Runs `agentry argv…` and returns what became of it. */
+  async cli(argv: string[], opts: CliOptions = {}): Promise<CliResult> {
+    const o = { ...this.defaults, ...opts };
+    // Only a command with a teardown is interrupted when the server goes.
+    if (o.graceMs)
+      o.signal = o.signal ? AbortSignal.any([o.signal, this.closing.signal]) : this.closing.signal;
+    const command = runCli(this.bin, argv, o);
+    this.commands.add(command);
+    try {
+      return await command;
+    } finally {
+      this.commands.delete(command);
+    }
+  }
+
   /** Runs `agentry argv…` and returns the envelope or the error. */
   async run(what: string, argv: string[], opts: CliOptions = {}): Promise<CallToolResult> {
-    const r = await runCli(this.bin, argv, { ...this.defaults, ...opts });
-    return toToolResult(what, r);
+    return toToolResult(what, await this.cli(argv, opts));
+  }
+
+  /**
+   * Waits, at most waitMs, for the commands calls wait on: the CLI ends at a
+   * write to a pipe this process no longer holds, in the middle of what it
+   * was changing. One with a teardown (a setup, an agent's start) gets the
+   * interrupt first; a short one finishes.
+   */
+  async closeCommands(waitMs: number): Promise<void> {
+    this.closing.abort();
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        late = true;
+        resolve();
+      }, waitMs);
+    });
+    while (this.commands.size > 0 && !late) {
+      await Promise.race([Promise.allSettled(this.commands), limit]);
+      // A call that reads back what it changed starts its next command here.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    clearTimeout(timer);
   }
 }
 

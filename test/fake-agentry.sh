@@ -44,7 +44,10 @@
 #   FAKE_DOCTOR_EXIT   doctor exits with this code whatever its checks say
 #   FAKE_RUN_FAIL      the run (not the plan) fails in the policy class, as with no model key; a draft or review in the gateway class
 #   FAKE_RUN_CLASS_WORDS  the failed run's envelope carries exitClassName, exitClassMeaning and retryLikelyHelps
-#   FAKE_RUN_PID       a file the autonomous run writes its process id to, so a test can tell whether it is still there
+#   FAKE_NOTHING_NEW   a knowledge build finds nothing the pack does not hold, and says why
+#   FAKE_RUN_PID       a file the autonomous run (or the chat) writes its process id to, so a test can tell whether it is still there
+#   FAKE_RUN_TEARDOWN  how many seconds an interrupted run's teardown takes (default none)
+#   FAKE_RUN_TORN      a file an interrupted run writes torn-down to when its teardown is done, and second-signal when another signal ends it first
 #   FAKE_RUN_RESULT_FILE  set to make the autonomous run also write its envelope to result.json under --out, as the CLI does
 #   FAKE_NO_AGENTS     set to make `agent attach --help` print the parent's help (a CLI without attach)
 #   FAKE_AGENT_STATE   what `agent show` says the assistant is (default stopped)
@@ -312,7 +315,8 @@ case "$1" in
   knowledge)
     if [ "${2:-}" = list ]; then echo '{"packs":[]}'; else
       [ -n "${FAKE_WRITES:-}" ] && echo built >> "$FAKE_WRITES"
-      echo '{"status":"ok","knowledge":{"written":["index.md"]}}'
+      if [ -n "${FAKE_NOTHING_NEW:-}" ]; then echo '{"status":"ok","exitCode":0,"exitClass":"ok","knowledge":{"written":[],"nothingNew":"The pack already holds what the document says."}}'
+      else echo '{"status":"ok","knowledge":{"written":["index.md"]}}'; fi
     fi ;;
   voice)
     if [ "${2:-}" = status ]; then echo '{"registry":"https://r.example","local":null,"signedIn":false}'
@@ -423,6 +427,7 @@ print(out, end="")')
       printf '{"ref":"%s","version":"1.0.0","digest":"sha256:aaaa","mode":"%s","modes":["autonomous","interactive"],"summary":"x","plan":{"planVersion":2,"ref":"%s","digest":"sha256:aaaa","mode":"%s","policySha256":"sha256:pppp","capabilities":{"egressMode":"none","fsReadMode":"workspace"%s},"enforcement":{"network":"gateway --block-network"},"tools":["write_report"],"gateway":{"image":"ghcr.io/blaktron/agentry-mcp-gateway:v0.44.3"},"proxy":{},"budgets":{"timeoutSeconds":%s}%s},"planSha256":"abc","contract":%s,"contractDigest":"sha256:cccc","attestation":"%s","signed":%s,"diff":{},"needsConfirmation":true,"reason":"a first run"%s}\n' "$rref" "$mode" "$rref" "$mode" "$rdesktop" "$timeout" "$rharness" "$contract" "$ratt" "$rsigned" "$rjson"
     elif has --mode && [ "$(prev=""; for a in "$@"; do if [ "$prev" = "--mode" ]; then echo "$a"; fi; prev=$a; done)" = interactive ]; then
       if ! has --session-protocol; then echo "fake: sessions require the protocol" >&2; exit 2; fi
+      [ -n "${FAKE_RUN_PID:-}" ] && echo $$ > "$FAKE_RUN_PID"
       exec python3 "$(dirname "$0")/fake-session.py" "$@"
     else
       if [ -n "${FAKE_INTAKE_REQUIRED:-}" ] && ! has "--intake"; then echo 'agentry: intake question "audience" is required (answer it on a terminal or pass --intake audience=...)' >&2; exit 2; fi
@@ -431,8 +436,9 @@ print(out, end="")')
       echo "narration: verify ok" >&2; echo "narration: gateway up" >&2
       if [ -n "${FAKE_RUN_SLEEP:-}" ]; then
         # SIGINT: what the real CLI does: tear down,
-        # write the envelope with error interrupted under class cli.
-        trap 'kill $SLEEPER 2>/dev/null; echo "narration: SIGINT: tearing down" >&2; echo "{\"status\":\"error\",\"exitCode\":1,\"exitClass\":\"cli\",\"error\":\"interrupted\",\"outDir\":\"/tmp/out\",\"resultFile\":\"/tmp/out/result.json\",\"receipts\":{\"dir\":\"/tmp/out/receipts\",\"runPlanSha256\":\"abc\"},\"result\":\"\"}"; exit 1' INT
+        # write the envelope with error interrupted under class cli. A
+        # second one ends it at once, and so does a write to a closed pipe.
+        trap 'trap "echo second-signal >> \"${FAKE_RUN_TORN:-/dev/null}\"; exit 130" INT; kill $SLEEPER 2>/dev/null; echo "narration: SIGINT: tearing down" >&2; if [ -n "${FAKE_RUN_TEARDOWN:-}" ]; then sleep "$FAKE_RUN_TEARDOWN" & wait $!; echo "narration: containers removed" >&2; fi; echo torn-down >> "${FAKE_RUN_TORN:-/dev/null}"; echo "{\"status\":\"error\",\"exitCode\":1,\"exitClass\":\"cli\",\"error\":\"interrupted\",\"outDir\":\"/tmp/out\",\"resultFile\":\"/tmp/out/result.json\",\"receipts\":{\"dir\":\"/tmp/out/receipts\",\"runPlanSha256\":\"abc\"},\"result\":\"\"}"; exit 1' INT
         sleep "$FAKE_RUN_SLEEP" & SLEEPER=$!; wait $SLEEPER
       fi
       if [ -n "${FAKE_RUN_REFUSED_INPUTS:-}" ]; then

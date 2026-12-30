@@ -103,6 +103,16 @@ function onRunhost(d: Driver, argv: string[], on: string | undefined, arg = "on"
   return [...argv, "--on", on];
 }
 
+/**
+ * The computer an agent command acts on, in the words a person reads. A
+ * consent's preview, its digest and its question all carry it: the same
+ * agent on another computer is another agent, so an agreement made for one
+ * fits no other.
+ */
+function computerOf(on: string | undefined): string {
+  return on === undefined ? "this computer" : `the runhost ${on}`;
+}
+
 /** A registry reference: `ns/name`, optionally `@version` or `@range`. */
 function agentRelease(ref: string): { ns: string; name: string; version?: string } {
   const v = value("ref", ref);
@@ -255,29 +265,31 @@ export async function agentStart(d: Driver, a: AgentStartArgs): Promise<CallTool
     agent: env.result.agent,
     needsAgreement: env.result.needsAgreement,
     policy: a.policy ?? "",
+    computer: computerOf(a.on),
   };
+  const ask =
+    `Start the ${env.result.agent} agent on ${facts.computer}? It would be given, for the first time there: ` +
+    env.result.needsAgreement.map((e) => e.line).join(" ");
   if (a.confirm === undefined) {
     return previewText(
       {
         agent: env.result.agent,
+        computer: facts.computer,
         needsAgreement: env.result.needsAgreement,
         log: tail(env.log),
         writes: false,
         note:
-          (a.on === undefined
-            ? "The agent would be given these for the first time on this computer. "
-            : `The agent would be given these for the first time on runhost ${a.on}. `) +
+          `The agent would be given these for the first time on ${facts.computer}. ` +
           "Show the person each line; " +
           "start it with `confirm` set to this digest only once they agree.",
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_agent_start", a.confirm, facts, {
     unsigned: false,
-    ask:
-      `Start the ${env.result.agent} agent? It would be given, for the first time on ${a.on === undefined ? "this computer" : `runhost ${a.on}`}: ` +
-      env.result.needsAgreement.map((e) => e.line).join(" "),
+    ask,
   });
   if (!isConsent(ok)) return ok;
   return d.run("agentry_agent_start", consentedArgv(argv, ok), opts);
@@ -368,9 +380,9 @@ function desktopNote(kind: string): string {
 /**
  * agentry_agent_grant: switching a roster entry is always two calls. The
  * preview reads the entry from `agent show --json`, and the digest covers
- * the entry, its consent sentence, what it was agreed to as, and the switch
- * asked for; the confirm reads them again and switches consented only
- * when nothing moved.
+ * the computer the agent is on, the entry, its consent sentence, what it
+ * was agreed to as, and the switch asked for; the confirm reads them again
+ * and switches consented only when nothing moved.
  */
 export async function agentGrant(d: Driver, a: AgentGrantArgs): Promise<CallToolResult> {
   const refused = needsAgents(d, "agentry_agent_grant");
@@ -417,18 +429,24 @@ export async function agentGrant(d: Driver, a: AgentGrantArgs): Promise<CallTool
     },
     agreed: st.config?.consented?.[entry.id] ?? "",
     on: a.on,
+    computer: computerOf(a.runhost),
   };
   const running = st.state === "running";
+  const ask = a.on
+    ? `Give the ${st.agent} agent on ${facts.computer} this? ${entry.line}`
+    : `Take ${entry.name} (${entry.id}) away from the ${st.agent} agent on ${facts.computer}?`;
   if (a.confirm === undefined) {
     return previewText(
       {
         agent: st.agent,
+        computer: facts.computer,
         entry: facts.entry,
         currentlyOn: entry.on,
         on: a.on,
         running,
         writes: false,
         note:
+          `This is the agent on ${facts.computer}. ` +
           (a.on
             ? `Switching it on gives the agent: ${entry.line} ` +
               desktopNote(entry.kind) +
@@ -440,13 +458,12 @@ export async function agentGrant(d: Driver, a: AgentGrantArgs): Promise<CallTool
           "Show the person this; confirm with this digest only once they agree.",
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_agent_grant", a.confirm, facts, {
     unsigned: false,
-    ask: a.on
-      ? `Give the ${st.agent} agent this? ${entry.line}`
-      : `Take ${entry.name} (${entry.id}) away from the ${st.agent} agent?`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   return d.run(
@@ -531,7 +548,7 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
         "Update the CLI to v0.7.39 or later (https://secureagentry.net/download); the server never updates it for you.",
       true,
     );
-  const where = a.on !== undefined ? `the runhost ${a.on}` : "this computer";
+  const computer = computerOf(a.on);
   const shown = await d.run(
     "agentry_agent_model (show)",
     onRunhost(d, ["agent", "show", name, "--json"], a.on),
@@ -565,7 +582,7 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
     if (!found) {
       const names = all.map((m) => m.name).join(", ") || "none";
       return text(
-        `agentry_agent_model: there is no saved model ${JSON.stringify(ref)} on ${where}; ${a.on !== undefined ? "it holds" : "its saved models"}: ${names} (or ${FOLLOW_DEFAULT} to follow the default).` +
+        `agentry_agent_model: there is no saved model ${JSON.stringify(ref)} on ${computer}; ${a.on !== undefined ? "it holds" : "its saved models"}: ${names} (or ${FOLLOW_DEFAULT} to follow the default).` +
           (a.on !== undefined
             ? ` Making another available there stays in a terminal: agentry runhost model ${a.on} --add <saved model>.`
             : ""),
@@ -577,16 +594,18 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
   const facts = {
     tool: "agentry_agent_model",
     agent: st.agent,
-    on: a.on ?? "",
+    computer,
     from: st.model?.followsDefault ? FOLLOW_DEFAULT : (st.model?.savedModel?.id ?? ""),
     to: to?.id ?? FOLLOW_DEFAULT,
   };
   const running = st.state === "running";
   const toWords = to ? `${to.name} (${to.model})` : "the default";
+  const ask = `Move the ${st.agent} agent on ${computer} to ${toWords}?`;
   if (a.confirm === undefined) {
     return previewText(
       {
         agent: st.agent,
+        computer,
         ...(a.on !== undefined ? { on: a.on } : {}),
         model: st.model ?? null,
         from: modelWords(st.model),
@@ -596,9 +615,9 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
         running,
         writes: false,
         note:
-          `The agent would run on ${toWords}` +
+          `The agent on ${computer} would run on ${toWords}` +
           (to ? "" : ", following it when the default changes") +
-          (a.on !== undefined ? `, on the runhost ${a.on}, one the runhost holds` : "") +
+          (a.on !== undefined ? ", a model the runhost holds" : "") +
           ". " +
           (running
             ? "The running agent takes it at its next turn without a stop, and is told; on another harness its new conversation carries the last exchange. "
@@ -609,11 +628,12 @@ export async function agentModel(d: Driver, a: AgentModelArgs): Promise<CallTool
           "Show the person this; confirm with this digest only once they agree.",
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_agent_model", a.confirm, facts, {
     unsigned: false,
-    ask: `Move the ${st.agent} agent${a.on !== undefined ? ` on the runhost ${a.on}` : ""} to ${toWords}?`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   return d.run(
@@ -637,8 +657,9 @@ const SITED_ENTRIES: Record<string, string> = { browser: "browser-site", fetch: 
 /**
  * agentry_agent_sites: the hosts a persistent agent's browser or fetch is
  * limited to, in two calls. The preview reads the entry and its list from
- * `agent show --json`; the digest covers the entry, its sentence, the list
- * and the change, and the confirm applies it consented.
+ * `agent show --json`; the digest covers the computer the agent is on, the
+ * entry, its sentence, the list and the change, and the confirm applies it
+ * consented.
  */
 export async function agentSites(d: Driver, a: AgentSitesArgs): Promise<CallToolResult> {
   const refused = needsAgents(d, "agentry_agent_sites");
@@ -684,17 +705,21 @@ export async function agentSites(d: Driver, a: AgentSitesArgs): Promise<CallTool
     add,
     remove,
     agreed: st.config?.consented?.[entry.id] ?? "",
+    computer: computerOf(a.runhost),
   };
+  const ask = `Change the hosts the ${id} of the ${st.agent} agent on ${facts.computer} reaches (add ${add.join(", ") || "none"}; remove ${remove.join(", ") || "none"})?`;
   if (a.confirm === undefined) {
     return previewText(
       {
         agent: st.agent,
+        computer: facts.computer,
         entry: { id: entry.id, name: entry.name, line: entry.line, on: entry.on },
         sites: current,
         add,
         remove,
         writes: false,
         note:
+          `This is the agent on ${facts.computer}. ` +
           (current.length === 0
             ? `Today the ${id} reaches any public address. `
             : `Today the ${id} reaches only ${current.join(", ")}. `) +
@@ -703,11 +728,12 @@ export async function agentSites(d: Driver, a: AgentSitesArgs): Promise<CallTool
           "Show the person this; confirm with this digest only once they agree.",
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_agent_sites", a.confirm, facts, {
     unsigned: false,
-    ask: `Change the hosts the ${st.agent} agent's ${id} reaches (add ${add.join(", ") || "none"}; remove ${remove.join(", ") || "none"})?`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   const argv = ["agent", "configure", name];
@@ -1196,6 +1222,7 @@ export async function agentCompact(d: Driver, a: AgentCompactArgs): Promise<Call
       true,
     );
   const facts = { tool: "agentry_agent_compact", agent: st.agent, spends: COMPACT_SPENDS };
+  const ask = `Compact the ${st.agent} agent's conversation now? ${COMPACT_SPENDS}`;
   if (a.confirm === undefined) {
     return previewText(
       {
@@ -1212,11 +1239,12 @@ export async function agentCompact(d: Driver, a: AgentCompactArgs): Promise<Call
           "A message sent meanwhile waits for it. Show the person this; confirm with this digest only once they agree.",
       },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_agent_compact", a.confirm, facts, {
     unsigned: false,
-    ask: `Compact the ${st.agent} agent's conversation now? ${COMPACT_SPENDS}`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   return d.run("agentry_agent_compact", ["agent", "compact", name, "--json"], {
@@ -1408,6 +1436,19 @@ export async function agentInstall(d: Driver, a: AgentInstallArgs): Promise<Call
         }
       : {}),
   };
+  const pinWords = subagents
+    .map((s) =>
+      ap ? `${s.ref}${s.version ? `@${s.version}` : " (resolves to no version)"}` : s.ref,
+    )
+    .join(", ");
+  const ask =
+    (installed
+      ? `Update the persistent agent ${plan.ref} (installed: ${installed.version})? `
+      : `Install ${plan.ref} as a persistent agent? `) +
+    `It may: ${canonical(declared.persistent)}. ` +
+    `Knowledge it ships: ${declared.knowledge.join(", ") || "none"}. ` +
+    `Subagents: ${pinWords || "none"}. ` +
+    `Persona: ${persona?.name ?? "not shown"}. Attestation: ${plan.attestation}.`;
   if (a.confirm === undefined) {
     const pinNote = ap
       ? "Each subagent shows the version it would be pinned to until the agent is updated, what that version's " +
@@ -1451,24 +1492,13 @@ export async function agentInstall(d: Driver, a: AgentInstallArgs): Promise<Call
           "Confirm with this digest only once the person agrees.",
       },
       facts,
+      ask,
     );
   }
-  const pinWords = subagents
-    .map((s) =>
-      ap ? `${s.ref}${s.version ? `@${s.version}` : " (resolves to no version)"}` : s.ref,
-    )
-    .join(", ");
   const ok = await confirmed(d.server, "agentry_agent_install", a.confirm, facts, {
     unsigned: false,
     refusals,
-    ask:
-      (installed
-        ? `Update the persistent agent ${plan.ref} (installed: ${installed.version})? `
-        : `Install ${plan.ref} as a persistent agent? `) +
-      `It may: ${canonical(declared.persistent)}. ` +
-      `Knowledge it ships: ${declared.knowledge.join(", ") || "none"}. ` +
-      `Subagents: ${pinWords || "none"}. ` +
-      `Persona: ${persona?.name ?? "not shown"}. Attestation: ${plan.attestation}.`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   const argv = ["agent", "install", plan.ref, "--json"];
@@ -1551,6 +1581,9 @@ export async function agentUninstall(d: Driver, a: AgentUninstallArgs): Promise<
         "everything the person chose for it",
         "the files in its share folder",
       ];
+  const ask = removeData
+    ? `${running ? "Stop and u" : "U"}ninstall ${ref} and wipe its conversation, its files and everything you chose for it? The files in its share folder are kept.`
+    : `${running ? "Stop and u" : "U"}ninstall ${ref}? Its conversation and files are kept; installing it again takes them up.`;
   if (a.confirm === undefined) {
     return previewText(
       {
@@ -1572,6 +1605,7 @@ export async function agentUninstall(d: Driver, a: AgentUninstallArgs): Promise<
               "confirm with this digest only once they agree."),
       },
       facts,
+      ask,
     );
   }
   if (removeData && a.confirmRef !== ref) {
@@ -1583,9 +1617,7 @@ export async function agentUninstall(d: Driver, a: AgentUninstallArgs): Promise<
   }
   const ok = await confirmed(d.server, "agentry_agent_uninstall", a.confirm, facts, {
     unsigned: false,
-    ask: removeData
-      ? `${running ? "Stop and u" : "U"}ninstall ${ref} and wipe its conversation, its files and everything you chose for it? The files in its share folder are kept.`
-      : `${running ? "Stop and u" : "U"}ninstall ${ref}? Its conversation and files are kept; installing it again takes them up.`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   // The CLI's uninstall asks nothing on a program's behalf; a matched digest and the
