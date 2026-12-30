@@ -23,5 +23,8 @@ Particularly interesting here:
 - **Catalog injection** — a registry response steering the catalog's
   search/execute path into a request the user did not ask for.
 
-Malicious content on a registry is reported to that registry (the report
-control on the agent page, or its abuse address), not here.
+Malicious content on a registry is reported to that registry, not here. For
+Agentry's hosted registry, email **abuse@secureagentry.net** with the
+QuickAgent's name and version, or post the report signed in, to
+`POST /api/v1/agents/{ns}/{name}/abuse-reports`. For a self-hosted one, write
+to the address its operator publishes.
