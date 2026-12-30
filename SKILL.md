@@ -478,7 +478,9 @@ attestation verdict. With CLI v0.7.8 or later it also gives each subagent's pin
 for an update, `installedAgent` and the widening in `diff`. Show the person all
 of it, say that a subagent runs as a QuickAgent of its own under its own
 contract, and confirm with the digest only once they agree; a pin that moved in
-between is refused. A new install is left stopped (`agentry_agent_start`). An
+between is refused. MCP servers in the contract are for the release's runs: the
+agent is given none of them, and the person adds each one it should have with
+`agentry agent configure --add-server` in a terminal. A new install is left stopped (`agentry_agent_start`). An
 unsigned or unscanned release is refused. With CLI v0.7.19 or later a running
 agent takes an update at its next turn, its conversation continuing, so the
 person need not stop it; an older CLI refuses the update of a running agent.
@@ -541,9 +543,10 @@ Assistant arms one only within the hour before its meeting, and from the CLI
 alone nothing is recorded.
 
 `agentry_agent_messengers` lists the messengers a persistent agent is reached on
-(Telegram, Discord, Slack, Matrix): each one's bot or account, whether it is
-switched on, whether a person is paired or a pairing code is waiting, and its
-connection (CLI with `agent messenger list`). Use it to answer whether the person
+(Telegram, Discord, Slack, Matrix and, with CLI v0.7.76 or later, Signal, Google
+Chat, Teams and SMS): each one's bot or account, whether it is switched on,
+whether a person is paired or a pairing code is waiting, and its connection (CLI
+with `agent messenger list`). Use it to answer whether the person
 can message the agent from their phone and why not; it never holds a credential.
 Adding a messenger takes the bot's token or password, pairing takes a code the
 person sends from their own account, and removing one deletes its credential, so
@@ -623,7 +626,9 @@ tool error carrying the CLI's envelope.
   `fetches`: each repository or address and the host it reaches. A private
   repository uses the token saved for its host in a terminal; never ask for a
   token. A directory pack stays in plaintext; a named kept pack is sealed by
-  the CLI.
+  the CLI. An `add` that ends with `knowledge.nothingNew` wrote no page because
+  the pack held what the sources say (CLI v0.7.78 or later): that is no failure,
+  so tell the person the reason it gives and do not build again.
 - `agentry_voice_build`: create/improve from writing samples (`files`) and
   pages of the person's own writing (`urls`), or AI-edit with a note and
   optional samples. Each page is read by AI Review with the person's TypeSafe

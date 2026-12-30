@@ -510,13 +510,13 @@ Knowledge and Voice metadata; the confirm re-reads those facts and refuses
 changes. These runs use the person's keys and can incur model, AI Review and
 search charges.
 
-| Tool                          | Runs                                                      | Returns                                                                                                                     |
-| ----------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `agentry_draft`               | `agentry draft --output-format json`                      | the operation's summary, readiness and facts with a `digest`, then the draft/package and receipts                           |
-| `agentry_review`              | `agentry review DIR --json`                               | the same preview, then the Examiner report and expected or undetermined gate outcome                                        |
-| `agentry_knowledge_build`     | `agentry knowledge create/add --output-format json`       | the same preview (the sources it will fetch among the facts), then the Creator build report and receipts                    |
-| `agentry_voice_build`         | `agentry voice create/improve/edit --output-format json`  | the same preview, then the Voice Writer build report, each page's outcome, receipts                                         |
-| `agentry_report_design_build` | `agentry report-design design/cover --output-format json` | the same preview, then the Report Designer's result (`reportDesign`: name, cover, previews, where it was written), receipts |
+| Tool                          | Runs                                                      | Returns                                                                                                                                            |
+| ----------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentry_draft`               | `agentry draft --output-format json`                      | the operation's summary, readiness and facts with a `digest`, then the draft/package and receipts                                                  |
+| `agentry_review`              | `agentry review DIR --json`                               | the same preview, then the Examiner report and expected or undetermined gate outcome                                                               |
+| `agentry_knowledge_build`     | `agentry knowledge create/add --output-format json`       | the same preview (the sources it will fetch among the facts), then the Creator build report and receipts, or why an add found nothing new to write |
+| `agentry_voice_build`         | `agentry voice create/improve/edit --output-format json`  | the same preview, then the Voice Writer build report, each page's outcome, receipts                                                                |
+| `agentry_report_design_build` | `agentry report-design design/cover --output-format json` | the same preview, then the Report Designer's result (`reportDesign`: name, cover, previews, where it was written), receipts                        |
 
 A knowledge build takes git repositories (`repos`, https, with `@ref` for a
 branch, tag or commit) and file addresses (`urls`) beside its files, and a

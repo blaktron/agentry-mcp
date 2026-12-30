@@ -109,7 +109,8 @@ export function registerAgentTools(d: Driver): void {
     {
       description:
         "List the messengers a persistent agent is reached on (`agentry agent messenger list <name> --json`): " +
-        "for each, its `kind` and `title` (Telegram, Discord, Slack, Matrix), the `account` and `name` of the bot " +
+        "for each, its `kind` and `title` (Telegram, Discord, Slack, Matrix and, with CLI v0.7.76 or later, Signal, " +
+        "Google Chat, Teams and SMS), the `account` and `name` of the bot " +
         "or account the person made on that service, its `server` where the kind has one, whether it is switched " +
         "`on`, whether a person is `paired` (and `pairedAt`) or a pairing code is taken (`pairing`, until " +
         "`pairingUntil`), its `connection` while the agent runs (connecting, connected, or why not; empty while " +
