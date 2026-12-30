@@ -185,9 +185,19 @@ export async function askPerson(
   return { asked: true, yes };
 }
 
-/** A preview result: the plan the CLI printed, the digest over `facts`, writes: false. */
-export function previewText(preview: Record<string, unknown>, facts: unknown): ToolText {
-  return text(JSON.stringify({ ...preview, digest: consentDigest(facts) }));
+/**
+ * A preview result: the plan the CLI printed, `question`, the words the
+ * person is asked with at the confirm, and the digest over both the facts
+ * and those words. A host that cannot be asked through elicitation has the
+ * question to put to the person itself, and what it shows is what the
+ * confirm carries out.
+ */
+export function previewText(
+  preview: Record<string, unknown>,
+  facts: unknown,
+  question: string,
+): ToolText {
+  return text(JSON.stringify({ ...preview, question, digest: consentDigest({ facts, question }) }));
 }
 
 /**
@@ -271,7 +281,7 @@ export interface ConfirmOptions {
    * them) and the run would meet it.
    */
   refusals?: PlanRefusal[];
-  /** What the person is asked through elicitation. */
+  /** What the person is asked through elicitation: the preview's `question`. */
   ask: string;
 }
 
@@ -288,7 +298,7 @@ export async function confirmed(
   facts: unknown,
   o: ConfirmOptions,
 ): Promise<Consent | ToolText> {
-  const digest = consentDigest(facts);
+  const digest = consentDigest({ facts, question: o.ask });
   if (confirm !== digest) {
     return text(
       `${tool}: the confirm digest does not match this preview (${confirm} vs ${digest}). ` +
@@ -362,11 +372,15 @@ export async function install(d: Driver, a: InstallArgs): Promise<ToolText> {
     local: a.local ?? "",
     registry: a.registry ?? "",
   };
+  const ask =
+    `Install ${plan.ref} to ${plan.dir} (${plan.target})? Contract: ${canonical(plan.contract)}. ` +
+    `Attestation: ${plan.attestation}.${plan.reason ? ` The CLI would ask because: ${plan.reason}.` : ""}`;
 
   if (a.confirm === undefined) {
     return previewText(
       { plan, log: tail(log), unsigned, unscanned, refusals, writes: false },
       facts,
+      ask,
     );
   }
   const ok = await confirmed(d.server, "agentry_install", a.confirm, facts, {
@@ -375,9 +389,7 @@ export async function install(d: Driver, a: InstallArgs): Promise<ToolText> {
     unscanned,
     acceptUnscanned: a.acceptUnscanned,
     refusals,
-    ask:
-      `Install ${plan.ref} to ${plan.dir} (${plan.target})? Contract: ${canonical(plan.contract)}. ` +
-      `Attestation: ${plan.attestation}.${plan.reason ? ` The CLI would ask because: ${plan.reason}.` : ""}`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
 
@@ -428,12 +440,13 @@ export async function uninstall(d: Driver, a: UninstallArgs): Promise<ToolText> 
     keptProfiles: plan.keptProfiles ?? [],
     consentRecord: plan.consentRecord,
   };
+  const ask = `Remove ${plan.ref} from this machine? Installs: ${plan.installs.join(", ") || "none"}. Profiles (keys, servers): ${plan.profiles.join(", ") || "none"}.`;
   if (a.confirm === undefined) {
-    return previewText({ plan, log: tail(log), writes: false }, facts);
+    return previewText({ plan, log: tail(log), writes: false }, facts, ask);
   }
   const ok = await confirmed(d.server, "agentry_uninstall", a.confirm, facts, {
     unsigned: false,
-    ask: `Remove ${plan.ref} from this machine? Installs: ${plan.installs.join(", ") || "none"}. Profiles (keys, servers): ${plan.profiles.join(", ") || "none"}.`,
+    ask,
   });
   if (!isConsent(ok)) return ok;
   // Removal has no CLI gate, so no consented flag is needed; the Consent is

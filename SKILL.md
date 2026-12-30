@@ -127,7 +127,8 @@ one line each with the CLI's own remedy. Show the person the summary and the
 readiness lines, never the raw plan (it is there under `plan` when they ask).
 When `ready` is false, say so and give the remedy; the person decides whether
 to go ahead, and a run started anyway fails at the CLI's preflight. For an
-install, show the contract, the refusals and where it lands. Once the person
+install, show the contract, the refusals and where it lands. Every preview
+also carries `question`, the words the person is asked with. Once the person
 has agreed to those facts, repeat the call with the returned digest. Reuse authorization
 already given for those same facts; a changed preview needs the changed facts
 reviewed. Supply `acceptUnsigned` or `acceptUnscanned` only for the person's
@@ -284,10 +285,12 @@ A persistent agent may run on a runhost too (CLI v0.7.14 or later): pass `on`
 to `agentry_agent_list`, `agentry_agent_show`, `agentry_agent_start`,
 `agentry_agent_stop`, `agentry_agent_send`, `agentry_agent_steer` and
 `agentry_agent_tasks`, and
-`runhost` to `agentry_agent_grant` (whose `on` is the switch), when the person
-named that runhost or the agent runs there. Its model is one the runhost holds
-(`agentry_models_list` with `on`): if a start says the runhost has none, tell
-the person to run `agentry runhost model <name> --add <saved model>` in a
+`runhost` to `agentry_agent_grant` (whose `on` is the switch) and
+`agentry_agent_sites`, when the person named that runhost or the agent runs
+there. Their previews name the computer in `computer`: say it to the person,
+and preview again for another one, since a digest fits only its own. The
+agent's model is one the runhost holds (`agentry_models_list` with `on`): if a
+start says the runhost has none, tell the person to run `agentry runhost model <name> --add <saved model>` in a
 terminal. Storing the agent's secret or git
 host account on the runhost (`agentry agent secret set … --on`, `agentry agent
 configure … --account … --on`) also stays in a terminal.

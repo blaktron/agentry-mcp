@@ -182,6 +182,7 @@ async function execute(
   };
   const summary = operationSummary(tool, a, paths, sourceFacts, ready);
   const facts = { ...operation, readiness: ready, summary };
+  const ask = `Execute ${tool}? Inputs: ${paths.join(", ") || "text in the operation"}.${sourceFacts.fetches?.length ? ` Fetched first: ${sourceFacts.fetches.map((f) => f.address).join(", ")}.` : ""} Output: ${a.out}. Budget: ${a.timeoutSeconds}s. Model and review/search charges may apply. ${readinessWords(ready).join(" ")}`;
   if (a.confirm === undefined)
     return previewText(
       {
@@ -192,10 +193,11 @@ async function execute(
         note: "Operation preview, not a compiled CLI run plan. The CLI's embedded built-in runs with the named inputs and policy, uses the person's model and review keys, and can incur model/search charges. Review the input paths, web choice, output and budgets before confirming.",
       },
       facts,
+      ask,
     );
   const consent = await confirmed(d.server, tool, a.confirm, facts, {
     unsigned: false,
-    ask: `Execute ${tool}? Inputs: ${paths.join(", ") || "text in the operation"}.${sourceFacts.fetches?.length ? ` Fetched first: ${sourceFacts.fetches.map((f) => f.address).join(", ")}.` : ""} Output: ${a.out}. Budget: ${a.timeoutSeconds}s. Model and review/search charges may apply. ${readinessWords(ready).join(" ")}`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   // These commands have no terminal capability gate and take no bypass

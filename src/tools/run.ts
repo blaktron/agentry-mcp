@@ -642,6 +642,7 @@ async function runExport(d: Driver, a: ExportArgs): Promise<ReturnType<typeof to
   flag(argv, "out", out);
   argv.push("--json");
   const facts = { tool, argv, run: { dir: run.dir, runId: run.runId ?? null }, file, replaces };
+  const ask = `Write the run in ${run.dir} as a trajectory to ${file}${replaces ? ", replacing the file there" : ""}?`;
   if (a.confirm === undefined)
     return previewText(
       {
@@ -665,10 +666,11 @@ async function runExport(d: Driver, a: ExportArgs): Promise<ReturnType<typeof to
           (replaces ? " A file is there already and is replaced." : ""),
       },
       facts,
+      ask,
     );
   const consent = await confirmed(d.server, tool, a.confirm, facts, {
     unsigned: false,
-    ask: `Write the run in ${run.dir} as a trajectory to ${file}${replaces ? ", replacing the file there" : ""}?`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   return d.run(tool, argv);

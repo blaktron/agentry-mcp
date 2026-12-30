@@ -688,10 +688,11 @@ export async function sessionAdd(
     size: content.length,
     sha256: createHash("sha256").update(content).digest("hex"),
   };
-  if (a.confirm === undefined) return previewText({ input: facts, writes: false }, facts);
+  const ask = `Give ${path} (${content.length} bytes) to session ${s.id}, read-only?`;
+  if (a.confirm === undefined) return previewText({ input: facts, writes: false }, facts, ask);
   const consent = await confirmed(d.server, "agentry_session_add", a.confirm, facts, {
     unsigned: false,
-    ask: `Give ${path} (${content.length} bytes) to session ${s.id}, read-only?`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   await s.add(path, content);
