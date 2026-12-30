@@ -44,6 +44,7 @@
 #   FAKE_DOCTOR_EXIT   doctor exits with this code whatever its checks say
 #   FAKE_RUN_FAIL      the run (not the plan) fails in the policy class, as with no model key; a draft or review in the gateway class
 #   FAKE_RUN_CLASS_WORDS  the failed run's envelope carries exitClassName, exitClassMeaning and retryLikelyHelps
+#   FAKE_NOTHING_NEW   a knowledge build finds nothing the pack does not hold, and says why
 #   FAKE_RUN_PID       a file the autonomous run (or the chat) writes its process id to, so a test can tell whether it is still there
 #   FAKE_RUN_TEARDOWN  how many seconds an interrupted run's teardown takes (default none)
 #   FAKE_RUN_TORN      a file an interrupted run writes torn-down to when its teardown is done, and second-signal when another signal ends it first
@@ -314,7 +315,8 @@ case "$1" in
   knowledge)
     if [ "${2:-}" = list ]; then echo '{"packs":[]}'; else
       [ -n "${FAKE_WRITES:-}" ] && echo built >> "$FAKE_WRITES"
-      echo '{"status":"ok","knowledge":{"written":["index.md"]}}'
+      if [ -n "${FAKE_NOTHING_NEW:-}" ]; then echo '{"status":"ok","exitCode":0,"exitClass":"ok","knowledge":{"written":[],"nothingNew":"The pack already holds what the document says."}}'
+      else echo '{"status":"ok","knowledge":{"written":["index.md"]}}'; fi
     fi ;;
   voice)
     if [ "${2:-}" = status ]; then echo '{"registry":"https://r.example","local":null,"signedIn":false}'
