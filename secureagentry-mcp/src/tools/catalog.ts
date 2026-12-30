@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 
+import { SERVER_SCAN_ACTION, advisoryWords } from "../advisories.js";
 import { findAction } from "../catalog.generated.js";
 import {
   ALL_TAGS,
@@ -165,16 +166,18 @@ export const catalogTools: ToolModule = (server, ctx) => {
           );
         }
 
-        return render(
-          ctx,
-          await ctx.client.callAction(action, {
-            ...(pathParams ? { path: pathParams } : {}),
-            ...(queryParams ? { query: queryParams } : {}),
-            ...(body !== undefined ? { body } : {}),
-            ...(idempotencyKey ? { idempotencyKey } : {}),
-          }),
-          { note: `${action.method} ${action.path} — ${action.summary}` },
-        );
+        const response = await ctx.client.callAction(action, {
+          ...(pathParams ? { path: pathParams } : {}),
+          ...(queryParams ? { query: queryParams } : {}),
+          ...(body !== undefined ? { body } : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+        const words = action.id === SERVER_SCAN_ACTION ? advisoryWords(response.data) : undefined;
+        return render(ctx, response, {
+          note:
+            `${action.method} ${action.path} — ${action.summary}` +
+            (words ? `\n\nThe registry's check of this version: ${words}.` : ""),
+        });
       }),
   );
 };
