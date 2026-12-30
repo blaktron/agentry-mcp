@@ -56,32 +56,48 @@ function terms(query: string): string[] {
     .filter((t) => t.length > 1 && !STOPWORDS.has(t));
 }
 
+/** One form for the singular and the plural, enough to compare two words by. */
+function singular(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
+/**
+ * How well a query term matches a text: 1 when it is one of its words, a
+ * little less when it is one in the other number, a quarter when it is only
+ * part of one. "log" is a word of "audit log" and three letters of "logo", so
+ * the two must not rank alike; "versions" names the operation that lists them
+ * before the ones that act on a version.
+ */
+function match(text: string, term: string): number {
+  const found = text.split(/[^a-z0-9]+/);
+  if (found.includes(term)) return 1;
+  if (found.some((word) => singular(word) === singular(term))) return 0.75;
+  return text.includes(term) ? 0.25 : 0;
+}
+
+/** What a match in each part of an operation is worth; its id says most. */
+const WEIGHTS: readonly [(action: Action) => string, number][] = [
+  [(a) => words(a.id), 8],
+  [(a) => words(a.path), 5],
+  [(a) => a.tags.join(" ").toLowerCase(), 4],
+  [(a) => a.summary.toLowerCase(), 3],
+  [(a) => (a.description ?? "").toLowerCase(), 1],
+];
+
 function scoreAction(action: Action, queryTerms: string[]): number {
   if (queryTerms.length === 0) return 0;
-  const id = words(action.id);
-  const path = action.path.toLowerCase();
-  const summary = action.summary.toLowerCase();
-  const description = (action.description ?? "").toLowerCase();
-  const tags = action.tags.join(" ").toLowerCase();
-
   let score = 0;
+  let covered = 0;
+  const parts = WEIGHTS.map(([part, weight]) => [part(action), weight] as const);
   for (const term of queryTerms) {
-    if (id.includes(term)) score += 8;
-    if (path.includes(term)) score += 5;
-    if (tags.includes(term)) score += 4;
-    if (summary.includes(term)) score += 3;
-    if (description.includes(term)) score += 1;
+    const matches = parts.map(([text, weight]) => match(text, term) * weight);
+    score += matches.reduce((sum, m) => sum + m, 0);
+    if (matches.some((m) => m > 0)) covered += 1;
   }
   // An operation matching every term beats one matching a single term twice.
-  const covered = queryTerms.filter(
-    (t) =>
-      id.includes(t) ||
-      path.includes(t) ||
-      tags.includes(t) ||
-      summary.includes(t) ||
-      description.includes(t),
-  ).length;
-  score += covered === queryTerms.length ? 6 : 0;
+  if (covered === queryTerms.length) score += 6;
   if (action.deprecated) score -= 10;
   return score;
 }
@@ -130,7 +146,11 @@ export function summariseHit(action: Action): Record<string, unknown> {
     tags: action.tags,
     ...(required.length ? { requiredParams: required } : {}),
     ...(action.body ? { requiresBody: true } : {}),
-    ...(action.public ? { public: true } : {}),
+    ...(action.body && action.body.contentType !== "application/json"
+      ? { takesUpload: action.body.contentType }
+      : {}),
+    ...(action.public ? { public: true } : { caller: action.caller }),
+    ...(action.scopes.length ? { scopes: action.scopes } : {}),
     ...(action.sessionOnly ? { sessionOnly: true } : {}),
     ...(action.deprecated ? { deprecated: true } : {}),
   };
@@ -145,6 +165,8 @@ export function describeAction(action: Action): Record<string, unknown> {
     ...(action.description ? { description: action.description } : {}),
     tags: action.tags,
     public: action.public,
+    caller: action.caller,
+    scopes: action.scopes,
     sessionOnly: action.sessionOnly,
     ...(action.deprecated ? { deprecated: true } : {}),
     params: action.params,

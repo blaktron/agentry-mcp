@@ -7,6 +7,8 @@
  * the model retry blindly; "403 — the PAT lacks scope org:admin" does not.
  */
 
+import type { Action } from "./catalog.generated.js";
+
 /** An RFC 9457 problem document, as Agentry returns it. */
 export interface Problem {
   type?: string;
@@ -37,19 +39,35 @@ export class AgentryMcpError extends Error {
 /** The server is missing a registry URL, a credential, or both. */
 export class ConfigError extends AgentryMcpError {}
 
+/** Who may call an operation that refuses every token, from the contract. */
+const SESSION_CALLERS: Partial<Record<Action["caller"], string>> = {
+  staff: "platform staff in a browser session",
+  job: "one of the registry's own hosted jobs, or platform staff in a browser session",
+};
+
 /**
  * The route refuses personal access tokens whatever their scopes. Raised
- * before the request goes out, because the API's 403 does not explain itself
- * and the model would otherwise retry with different scopes forever.
+ * before the request goes out, because the model would otherwise retry with
+ * different scopes forever.
  */
 export class SessionRequiredError extends AgentryMcpError {
-  constructor(operationId: string) {
+  constructor(action: Action) {
+    const who = SESSION_CALLERS[action.caller] ?? "a signed-in person in a browser session";
     super(
-      `The Agentry API refuses personal access tokens on "${operationId}" whatever ` +
-        `their scopes: token minting and revocation, SSH keys, sessions, 2FA and ` +
-        `account erasure are browser-session routes only.`,
-      `Set AGENTRY_SESSION_COOKIE to the value of the agentry_session cookie from a ` +
-        `signed-in browser, or perform this one in the web UI.`,
+      `The Agentry API refuses personal access tokens on "${action.id}" whatever ` +
+        `their scopes: only ${who} may call it.`,
+      `Set AGENTRY_SESSION_COOKIE to the value of the agentry_session cookie from such ` +
+        `a session, or perform this one in the web UI.`,
+    );
+  }
+}
+
+/** The operation takes an upload, and this server sends JSON alone. */
+export class UploadRequiredError extends AgentryMcpError {
+  constructor(action: Action) {
+    super(
+      `"${action.id}" takes a ${action.body?.contentType} upload, and this server sends JSON only.`,
+      `Make this upload in the web UI, or with the \`agentry\` CLI where it has a command for it.`,
     );
   }
 }
@@ -102,14 +120,20 @@ export class TransportError extends AgentryMcpError {}
  * Suggests what to change for the statuses the registry actually returns,
  * so the message the model reads names a next step rather than a number.
  */
-export function remedyFor(status: number, sessionAuth: boolean): string | undefined {
+export function remedyFor(
+  status: number,
+  sessionAuth: boolean,
+  action: Pick<Action, "scopes">,
+): string | undefined {
   switch (status) {
     case 401:
       return sessionAuth
         ? "The session cookie is expired or invalid. Sign in again and refresh AGENTRY_SESSION_COOKIE."
         : "The token is missing, expired or revoked. Check AGENTRY_TOKEN, or the token for this registry in ~/.config/agentry/config.yaml.";
     case 403:
-      return "Authenticated but not permitted: the token may lack the scope this route needs (repo:read, repo:write, agent:publish, agent:read, org:admin, review:act, audit:read, user:profile), or the account may lack the role.";
+      return action.scopes.length > 0 && !sessionAuth
+        ? `Authenticated but not permitted: the token may lack the scope this route needs (${action.scopes.join(" or ")}), or the account may lack the role.`
+        : "Authenticated but not permitted: the account may lack the role this route needs.";
     case 404:
       return "Check the namespace, name and version — a private agent you cannot read is indistinguishable from one that does not exist.";
     case 409:
