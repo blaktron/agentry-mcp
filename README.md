@@ -172,7 +172,10 @@ The persistent agent tools take `on` too (CLI v0.7.14 or later):
 `agentry_agent_stop`, `agentry_agent_send`, `agentry_agent_steer` and
 `agentry_agent_tasks` drive the agent on that runhost (`agentry agent … --on <name>`), where it runs under the
 runhost's service on the runhost's own model. `agentry_agent_grant` names the
-runhost `runhost`, because its `on` is the switch. Giving the runhost its
+runhost `runhost`, because its `on` is the switch, and so does
+`agentry_agent_sites`. The preview of a start that needs agreement, a switch, a
+host list or a model says which computer it is for in `computer`, and its
+`digest` confirms the change on that computer only. Giving the runhost its
 agents' model (`agentry runhost model <name> --provider …`, an API key) and
 storing an agent's secret or git host account there (`agentry agent secret set
 --on`, `agentry agent configure --account --on`) stay in a terminal, because
@@ -197,14 +200,16 @@ when the runhost's is newer.
 
 Writing and running tools take two calls. The first, without `confirm`, runs
 the CLI's plan mode, writes nothing and returns what consent would cover plus
-a `digest`: an HMAC-SHA-256, under a key only the server process holds, over
-exactly those facts. The second carries that digest. The server plans again,
+a `question`, the words the person is asked with, and a `digest`: an
+HMAC-SHA-256, under a key only the server process holds, over exactly those
+facts and that question. The second carries that digest. The server plans again,
 refuses if anything changed, and only then runs the command. `--yes`,
 `--allow-unsigned` and `--allow-unscanned` reach the CLI from no other path
 (CI checks this). An unsigned release needs `acceptUnsigned: true` on the
 confirm, an unscanned one `acceptUnscanned: true`; other refusals stop the
 confirm. When the host supports MCP elicitation, the server also asks the
-person before the write.
+person the preview's `question` before the write; a host that asks in its own
+way can show the same words.
 
 | Tool                     | Runs                                                                 | Returns                                                           |
 | ------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------- |

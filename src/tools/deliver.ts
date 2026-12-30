@@ -98,6 +98,10 @@ async function deliver(d: Driver, a: DeliverArgs) {
     );
   }
   const facts = { tool, argv, listing, destinationsState };
+  const ask =
+    `Deliver the run in ${runFolder}` +
+    `${a.to !== undefined ? ` to the folder ${a.to}` : ""}` +
+    `${a.destinations?.length ? `${a.to !== undefined ? " and" : ""} to ${a.destinations.join(", ")}` : ""}?`;
   if (a.confirm === undefined)
     return previewText(
       {
@@ -117,13 +121,11 @@ async function deliver(d: Driver, a: DeliverArgs) {
           "the run folder is left as it is. A destination receives the files' contents.",
       },
       facts,
+      ask,
     );
   const consent = await confirmed(d.server, tool, a.confirm, facts, {
     unsigned: false,
-    ask:
-      `Deliver the run in ${runFolder}` +
-      `${a.to !== undefined ? ` to the folder ${a.to}` : ""}` +
-      `${a.destinations?.length ? `${a.to !== undefined ? " and" : ""} to ${a.destinations.join(", ")}` : ""}?`,
+    ask,
   });
   if (!isConsent(consent)) return consent;
   // The person may have taken minutes to answer: the listing they agreed

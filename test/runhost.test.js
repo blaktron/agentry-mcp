@@ -247,3 +247,77 @@ test("the agent tools take on and drive the agent on that runhost", async () => 
   const here = await old.client.callTool({ name: "agentry_agent_list", arguments: {} });
   assert.equal(here.isError, undefined, here.content[0].text);
 });
+
+// Every two-call change to a persistent agent that takes a runhost, with
+// the argument that names it.
+const agentConsents = [
+  ["agentry_agent_start", { name: "assistant" }, "on", "start"],
+  ["agentry_agent_grant", { name: "assistant", entry: "share", on: true }, "runhost", "grant"],
+  ["agentry_agent_grant", { name: "assistant", entry: "share", on: false }, "runhost", "grant"],
+  [
+    "agentry_agent_sites",
+    { name: "assistant", entry: "fetch", add: ["a.test"] },
+    "runhost",
+    "configure",
+  ],
+  ["agentry_agent_model", { name: "assistant", model: "default" }, "on", "configure"],
+];
+
+test("a consent names the computer it is for and fits no other", async () => {
+  for (const [name, args, where, command] of agentConsents) {
+    const { client, argvFile, elicitations } = await connect({}, {}, "accept");
+    const at = (runhost) => (runhost === undefined ? args : { ...args, [where]: runhost });
+    const what = `${name} ${JSON.stringify(args)}`;
+    // A start and a switch without --yes change nothing: the start is its
+    // own preview.
+    const changed = () =>
+      receivedArgv(argvFile).filter(
+        (a) => a[1] === command && (command === "configure" || a.includes("--yes")),
+      );
+
+    const digests = {};
+    const questions = {};
+    for (const [runhost, words] of [
+      [undefined, "this computer"],
+      ["lab", "the runhost lab"],
+      ["lab2", "the runhost lab2"],
+    ]) {
+      const r = await client.callTool({ name, arguments: at(runhost) });
+      assert.equal(r.isError, undefined, `${what}: ${r.content[0].text}`);
+      const p = JSON.parse(r.content[0].text);
+      assert.equal(p.computer, words, what);
+      assert.ok(p.note.includes(`on ${words}`), `${what}: ${p.note}`);
+      digests[words] = p.digest;
+      questions[words] = p.question;
+    }
+    assert.equal(new Set(Object.values(digests)).size, 3, `${what}: one digest for each computer`);
+
+    for (const [runhost, digest] of [
+      ["lab", digests["this computer"]],
+      ["lab2", digests["the runhost lab"]],
+      [undefined, digests["the runhost lab"]],
+    ]) {
+      const r = await client.callTool({ name, arguments: { ...at(runhost), confirm: digest } });
+      assert.equal(
+        r.isError,
+        true,
+        `${what} confirmed for ${runhost ?? "this computer"} with another's digest`,
+      );
+      assert.match(r.content[0].text, /does not match this preview/);
+    }
+    assert.deepEqual(changed(), [], `${what}: nothing was changed`);
+    assert.deepEqual(elicitations, [], `${what}: nobody was asked`);
+
+    const ok = await client.callTool({
+      name,
+      arguments: { ...at("lab"), confirm: digests["the runhost lab"] },
+    });
+    assert.equal(ok.isError, undefined, `${what}: ${ok.content[0].text}`);
+    assert.equal(elicitations.length, 1, what);
+    assert.ok(elicitations[0].includes("on the runhost lab"), `${what}: ${elicitations[0]}`);
+    assert.equal(elicitations[0], questions["the runhost lab"], what);
+    const ran = changed();
+    assert.equal(ran.length, 1, what);
+    assert.equal(ran[0][ran[0].indexOf("--on") + 1], "lab", ran[0].join(" "));
+  }
+});

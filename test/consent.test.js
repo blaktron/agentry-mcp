@@ -267,6 +267,7 @@ test("elicitation: the host is asked when it can be; accept installs, decline an
       /Install acme\/widget@1\.0\.0 to \/home\/me\/\.claude\/skills\/widget/,
     );
     assert.match(elicitations[0], /"read":"workspace"/);
+    assert.equal(elicitations[0], p.question, "the preview says what the person is asked");
     assert.equal(existsSync(writes), installs, `${answer}: written=${existsSync(writes)}`);
     if (!installs) assert.match(r.content[0].text, /declined; nothing was done/);
   }
@@ -321,6 +322,7 @@ test("uninstall: preview names what would go and removes nothing; confirm remove
   assert.equal(readFileSync(writes, "utf8"), "removed\n");
   assert.equal(elicitations.length, 1);
   assert.match(elicitations[0], /Remove acme\/widget/);
+  assert.equal(elicitations[0], p.question);
   assert.deepEqual(receivedArgv(argvFile).at(-1), ["uninstall", "acme/widget", "--json"]);
 });
 

@@ -1034,7 +1034,10 @@ test("a move on a runhost reads the agent and the runhost's saved models there, 
     savedModel: { id: "d3f17234", name: "Qwen" },
     model: "custom-lab/qwen3",
   });
-  assert.match(p.json.note, /on the runhost lab, one the runhost holds/);
+  assert.match(
+    p.json.note,
+    /^The agent on the runhost lab would run on .*, a model the runhost holds/,
+  );
   // The same call for another runhost, or for this computer, is another digest.
   const other = envelope(
     await call(client, "agentry_agent_model", { name: "assistant", model: "qwen", on: "lab2" }),
