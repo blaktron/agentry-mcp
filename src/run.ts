@@ -762,9 +762,9 @@ export async function runConsent(
  * agentry_run: the consent above, then one CLI process. Blocking, the
  * server waits on it and a cancel from the host (the request's signal)
  * sends the CLI SIGINT, so its teardown runs and its envelope is kept under
- * the run's id for agentry_run_status. Detached, the run is started in its
- * own process group and its id comes back at once. The consent is the same
- * either way: `detach` is not among the digest's facts.
+ * the run's id for agentry_run_status. Detached, its id comes back at once
+ * and the run outlives this server. The consent is the same either way:
+ * `detach` is not among the digest's facts.
  */
 export async function run(d: Driver, a: RunArgs, extra: Extra): Promise<CallToolResult> {
   const c = await runConsent(d, a, "autonomous", "agentry_run");
