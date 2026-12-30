@@ -93,22 +93,29 @@ rotate a credential rather than two.
 Run `agentry_whoami` first in any session: it reports the registry, where the
 credential came from, whether writes are enabled, and who the account is.
 
-## Two things the API does that will otherwise surprise you
+## What the API does that will otherwise surprise you
 
-**Some routes refuse personal access tokens entirely.** Token minting and
-revocation, SSH keys, session management, 2FA and account erasure are
-browser-session routes: the API rejects a PAT there whatever its scopes. This
-server knows which operations those are, extracted from the registry's
-own authorization table rather than guessed. It refuses them _before_ the
-request goes out, with a message saying to set `AGENTRY_SESSION_COOKIE`. A bare
-403 does not say why, so an agent reading one retries with different scopes
-forever.
+**Some routes refuse personal access tokens entirely.** Minting and revoking
+tokens, SSH keys, session management, invitations, an organization's policy,
+account erasure and the platform staff routes that change something are for a
+browser session: the API rejects a PAT there whatever its scopes. The contract
+says which operations those are. This server refuses them _before_ the request
+goes out, with a message that says who may make the call and to set
+`AGENTRY_SESSION_COOKIE`, so an agent does not retry with different scopes.
 
-**Agent settings, grants and deletion need the `org:admin` scope**, even for an
-agent in your own personal namespace: `updateAgent`, `deleteAgent` and the grant
-routes all map to `agent.maintain`, which requires `org:admin`. A token minted
-for publishing (`agent:publish`, `agent:read`, `repo:read`, `repo:write`) can
-create an agent but cannot then change or delete it. Mint accordingly.
+**Agent settings and grants need the `org:admin` scope**, even for an agent in
+your own personal namespace. Deleting an agent takes `agent:manage` or
+`org:admin`. A token minted for publishing (`agent:publish`, `agent:read`,
+`repo:read`, `repo:write`) can create an agent but cannot then change or delete
+it. Mint accordingly.
+
+`agentry_search_actions` shows both for every operation: `scopes`, any one of
+which admits a token, and `sessionOnly` where none does. Beside `public`, a
+scope lets a token read what is private too. `caller` is who may call it, in the
+contract's words: `person`, `session`, `reviewer`, `staff` or `job`.
+
+An operation that takes a file upload carries `takesUpload`. This server sends
+JSON only, so it refuses to run one.
 
 ## Safety
 
@@ -126,20 +133,17 @@ create an agent but cannot then change or delete it. Mint accordingly.
 
 ## How the catalog stays honest
 
-`src/catalog.generated.ts` is generated from two vendored files, both copied
-from `blaktron/agentry` with their source commit recorded in
-`spec/PROVENANCE.json`:
-
-- `spec/openapi.yaml` — the API contract, the source of every path, parameter
-  and body schema.
-- `spec/session-only.json` — the operations that refuse PATs, extracted from
-  `internal/api/authz_routes.go`, because that fact is not expressible in
-  OpenAPI but decides whether a tool can work at all.
+`src/catalog.generated.ts` is generated from `spec/openapi.yaml`, the API
+contract copied from `blaktron/agentry` with its source commit recorded in
+`spec/PROVENANCE.json`. It is the source of every path, parameter and body
+schema, and its `x-access` says who may call an operation and with which scopes.
+The generator stops on an operation that does not say. It leaves out the error
+answers that every operation shares.
 
 To track an API change:
 
 ```bash
-npm run sync-spec      # re-vendor both files from ../../agentry (or a path you pass), regenerate
+npm run sync-spec      # re-vendor the contract from ../../agentry (or a path you pass), regenerate
 npm test
 ```
 

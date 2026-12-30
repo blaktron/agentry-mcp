@@ -264,6 +264,10 @@ test("a minted token is redacted unless the caller opts in", async () => {
     revealSecret: true,
   });
   assert.match(shown, /agy_freshsecret1/);
+
+  // Every scope the contract has can be asked for.
+  await callText(client, "agentry_create_token", { name: "ci", scopes: ["knowledge:read"] });
+  assert.deepEqual(fetchImpl.calls.at(-1).body.scopes, ["knowledge:read"]);
   assert.match(shown, /treat the transcript as a credential/);
   await close();
 });
@@ -330,6 +334,7 @@ test("search_actions returns ids the execute tool accepts", async () => {
   const { client, close } = await connect();
   const text = await callText(client, "agentry_search_actions", { query: "webhook deliveries" });
   assert.match(text, /listWebhookDeliveries/);
+  assert.match(text, /"scopes": \[\s*"org:admin"\s*\]/);
   assert.match(text, /agentry_execute_action/);
   await close();
 });
@@ -453,6 +458,22 @@ test("a dry run sends nothing and reports what would happen", async () => {
   assert.match(text, /Dry run/);
   assert.match(text, /"wouldBeRefused": true/);
   assert.equal(fetchImpl.calls.length, 0);
+  await close();
+});
+
+test("execute_action refuses an upload, which it cannot send, before anything goes out", async () => {
+  const fetchImpl = stubRegistry();
+  const { client, close } = await connect({}, fetchImpl);
+  const text = await callText(
+    client,
+    "agentry_execute_action",
+    { actionId: "putOrgLogo", pathParams: { org: "acme" }, body: { logo: "x" } },
+    { expectError: true },
+  );
+  assert.match(text, /takes a multipart\/form-data upload, and this server sends JSON only/);
+  assert.equal(fetchImpl.calls.length, 0);
+  const found = await callText(client, "agentry_search_actions", { query: "putOrgLogo" });
+  assert.match(found, /"takesUpload": "multipart\/form-data"/);
   await close();
 });
 

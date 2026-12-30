@@ -16,16 +16,40 @@ import { parse } from "yaml";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const specPath = join(root, "spec", "openapi.yaml");
-const sessionOnlyPath = join(root, "spec", "session-only.json");
 const outPath = join(root, "src", "catalog.generated.ts");
 
 const raw = readFileSync(specPath, "utf8");
 const spec = parse(raw);
 const specSha = createHash("sha256").update(raw).digest("hex");
 
-// Which operations refuse a PAT outright. Not expressible in OpenAPI, so it is
-// extracted from the server's authz table by scripts/sync-spec.sh.
-const sessionOnly = new Set(JSON.parse(readFileSync(sessionOnlyPath, "utf8")).operationIds);
+const SCOPES = spec.components?.schemas?.Scope?.enum;
+if (!Array.isArray(SCOPES) || SCOPES.length === 0) throw new Error("the spec has no Scope enum");
+
+const CALLERS = ["public", "person", "session", "reviewer", "staff", "job"];
+
+/**
+ * Who may call an operation, and the scopes that admit a token: the contract
+ * states both in `x-access`. An operation without one stops the build, since
+ * the catalog would have to guess whether a token can work there.
+ */
+function access(op) {
+  const { caller, scopes } = op["x-access"] ?? {};
+  if (!CALLERS.includes(caller) || !Array.isArray(scopes)) {
+    throw new Error(`${op.operationId}: x-access is ${JSON.stringify(op["x-access"])}`);
+  }
+  const unknown = scopes.filter((s) => !SCOPES.includes(s));
+  if (unknown.length) throw new Error(`${op.operationId}: unknown scopes ${unknown.join(", ")}`);
+  return { caller, scopes };
+}
+
+/**
+ * Whether the API refuses a personal access token whatever its scopes: a
+ * session's own routes, a hosted job's, and the staff routes that name no
+ * scope.
+ */
+function refusesTokens({ caller, scopes }) {
+  return caller === "session" || caller === "job" || (caller === "staff" && scopes.length === 0);
+}
 
 const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
 
@@ -64,6 +88,7 @@ function deref(node, seen = new Set(), depth = 0) {
   const out = {};
   for (const [k, v] of Object.entries(node)) {
     if (k === "example" || k === "examples") continue; // context weight, no value here
+    if (k === "x-enum-varnames") continue; // names for a Go generator
     out[k] = deref(v, seen, depth + 1);
   }
   return out;
@@ -83,6 +108,18 @@ function jsonBody(requestBody) {
     return type ? { required: !!body.required, contentType: type } : undefined;
   }
   return { required: !!body.required, contentType: "application/json", schema };
+}
+
+/**
+ * What an operation answers with in words of its own. The shared Problem
+ * responses say the same thing on every operation, and a failed call is
+ * explained from the problem document it comes with.
+ */
+function responses(op) {
+  return Object.entries(op.responses ?? {})
+    .filter(([code]) => code !== "default")
+    .filter(([, res]) => !/^#\/components\/responses\/Problem\d*$/.test(res.$ref ?? ""))
+    .map(([code, res]) => ({ code, description: tidy(deref(res).description) }));
 }
 
 const actions = [];
@@ -111,25 +148,16 @@ for (const [path, item] of Object.entries(spec.paths ?? {})) {
       // `security: []` on an operation opts out of the document-level
       // requirement, i.e. the endpoint is readable without a token.
       public: Array.isArray(op.security) && op.security.length === 0,
-      // A PAT is refused here whatever its scopes; only a browser session works.
-      sessionOnly: sessionOnly.has(op.operationId),
+      ...access(op),
+      sessionOnly: refusesTokens(access(op)),
       deprecated: !!op.deprecated,
       params,
       body: jsonBody(op.requestBody),
-      responses: Object.entries(op.responses ?? {})
-        .filter(([code]) => code !== "default")
-        .map(([code, res]) => ({ code, description: tidy(deref(res).description) })),
+      responses: responses(op),
     });
   }
 }
 actions.sort((a, b) => a.id.localeCompare(b.id));
-
-const unknownSessionOnly = [...sessionOnly].filter((id) => !actions.some((a) => a.id === id));
-if (unknownSessionOnly.length) {
-  throw new Error(
-    `spec/session-only.json names operations the spec does not define: ${unknownSessionOnly.join(", ")}`,
-  );
-}
 
 const dupes = actions.map((a) => a.id).filter((id, i, all) => all.indexOf(id) !== i);
 if (dupes.length) throw new Error(`duplicate operationIds: ${[...new Set(dupes)].join(", ")}`);
@@ -160,6 +188,10 @@ export interface ActionResponse {
   description?: string;
 }
 
+/** Every scope a personal access token can carry. */
+export const SCOPES = ${JSON.stringify(SCOPES)} as const;
+export type Scope = (typeof SCOPES)[number];
+
 export interface Action {
   /** The spec's operationId; the handle agentry_execute_action takes. */
   id: string;
@@ -171,10 +203,13 @@ export interface Action {
   description?: string;
   /** True when the endpoint is readable without a token. */
   public: boolean;
+  /** Who may call it, in the contract's words (its introduction, under Scopes). */
+  caller: ${CALLERS.map((c) => JSON.stringify(c)).join(" | ")};
+  /** The scopes that admit a personal access token; one of them is enough. */
+  scopes: Scope[];
   /**
    * True when the API rejects personal access tokens on this route whatever
-   * their scopes (token minting, SSH keys, sessions, 2FA, account erasure).
-   * Such calls need AGENTRY_SESSION_COOKIE.
+   * their scopes. Such calls need AGENTRY_SESSION_COOKIE.
    */
   sessionOnly: boolean;
   deprecated: boolean;
@@ -203,7 +238,7 @@ export function findAction(id: string): Action | undefined {
 
 writeFileSync(outPath, source);
 console.log(
-  `catalog: ${actions.length} actions (${sessionOnly.size} session-only) from ` +
+  `catalog: ${actions.length} actions (${actions.filter((a) => a.sessionOnly).length} refuse a token) from ` +
     `${Object.keys(spec.paths ?? {}).length} paths (API ${spec.info?.version}) -> ` +
     outPath.replace(root + "/", ""),
 );

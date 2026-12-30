@@ -119,7 +119,7 @@ export class AgentryClient {
     // A PAT is structurally refused on these routes; say so here rather than
     // letting the model read a 403 and retry with different scopes.
     if (action.sessionOnly && !this.config.sessionCookie) {
-      throw new SessionRequiredError(action.id);
+      throw new SessionRequiredError(action);
     }
     if (this.config.readOnly && WRITE_METHODS.has(action.method)) {
       throw new ReadOnlyError(action.method, action.path);
@@ -196,7 +196,7 @@ export class AgentryClient {
         action.path,
         problem,
         intHeader(response.headers, "Retry-After"),
-        remedyFor(response.status, this.usesSession),
+        remedyFor(response.status, this.usesSession, action),
       );
     }
 

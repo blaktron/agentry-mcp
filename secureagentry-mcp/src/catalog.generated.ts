@@ -22,6 +22,10 @@ export interface ActionResponse {
   description?: string;
 }
 
+/** Every scope a personal access token can carry. */
+export const SCOPES = ["repo:read","repo:write","agent:publish","agent:read","agent:manage","org:admin","review:act","audit:read","user:profile","run:read","run:write","knowledge:read","knowledge:write","secret:write","voice:read","voice:write","credits:session","connection:broker"] as const;
+export type Scope = (typeof SCOPES)[number];
+
 export interface Action {
   /** The spec's operationId; the handle agentry_execute_action takes. */
   id: string;
@@ -33,10 +37,13 @@ export interface Action {
   description?: string;
   /** True when the endpoint is readable without a token. */
   public: boolean;
+  /** Who may call it, in the contract's words (its introduction, under Scopes). */
+  caller: "public" | "person" | "session" | "reviewer" | "staff" | "job";
+  /** The scopes that admit a personal access token; one of them is enough. */
+  scopes: Scope[];
   /**
    * True when the API rejects personal access tokens on this route whatever
-   * their scopes (token minting, SSH keys, sessions, 2FA, account erasure).
-   * Such calls need AGENTRY_SESSION_COOKIE.
+   * their scopes. Such calls need AGENTRY_SESSION_COOKIE.
    */
   sessionOnly: boolean;
   deprecated: boolean;
@@ -46,13 +53,13 @@ export interface Action {
 }
 
 /** OpenAPI `info.version` of the spec this catalog was built from. */
-export const API_VERSION = "0.3.0";
+export const API_VERSION = "v1";
 
 /** Server-relative base path the operations hang off, e.g. "/api/v1". */
 export const API_BASE_PATH = "/api/v1";
 
 /** sha256 of spec/openapi.yaml, so a drifted catalog is detectable. */
-export const SPEC_SHA256 = "906e15a3bac2d148f20845b015958caba9b51443526e9472c585d0e178e757b0";
+export const SPEC_SHA256 = "e0e54476ec703902a7ba4d59a5915c04da0894d4ea66964abbb959547683af05";
 
 export const ACTIONS: readonly Action[] = [
   {
@@ -64,7 +71,9 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Accept an invitation (session only). Refused unless the session's verified email is the invited address; single use.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "session",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -93,6 +102,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Register an SSH public key for ssh://git@…/{ns}/{name}.git (session-only).",
     "description": "Refused with `403 feature-not-included` where the caller's subscription does not include adding SSH keys; a self-hosted registry includes it. Keys already held keep working and can be listed and removed on every subscription.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -134,6 +145,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Add an org member to a team (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -181,6 +196,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Approve a pending member (admin). The seat check fires here: a person provisioned by the organization's identity provider, or folded in from the organization's domain, holds no seat until an admin approves them.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -238,9 +257,11 @@ export const ACTIONS: readonly Action[] = [
       "model-input"
     ],
     "summary": "AI Review of a finished draft before it is submitted.",
-    "description": "Reads a finished QuickAgent draft's rendered package the two ways AI Review will: with the release rubric that stage S5 of the pipeline asks at publish (the manifest as its canonical JSON and every text file, in the same chunks, state and request shape, under the same rubric hash), so the person knows before Submit what AI Review will flag; and with the draft question set, which asks whether the draft's instruction does the task its description asks for. Beside them, with no judge, `ungranted` lists each runner tool the instruction calls for that the manifest does not grant (a browser tool with no `capabilities.browser`, `run_command` with no exec commands, `fetch` with no egress host, a host tool with no target host, a workspace file tool with no filesystem access, a `<server>__<tool>` of a server not declared), which stage S6 sends to a person at publish. A rubric question at 2 or more (the gate's medium) is a finding and `flagged`; so is a draft question at 2 or more. A half the judge could not answer for is `not_scanned`. This is not the publication scan: a submitted version is scanned in full whatever this said. Nothing of the package is kept or logged. `usage` is for the record, never a price (AI Review is 1 credit for a whole draft). Callers as for `POST /model-input/scan`. 422 `draft-unreadable` for a package with no `agent.yaml`, one that does not parse, or no instruction file; 413 `draft-too-large` past 32 files or 65,536 bytes of text; 503 `model-input-unavailable` when the deployment's judge is not TypeSafe's Jev.",
+    "description": "Reads a finished QuickAgent draft's rendered package the two ways AI Review will: with the release rubric that the pipeline asks at publish (the manifest as its canonical JSON and every text file, in the same chunks, state and request shape, under the same rubric hash), so the person knows before Submit what AI Review will flag; and with the draft question set, which asks whether the draft's instruction does the task its description asks for. Beside them, and with no model asked, `ungranted` lists each runner tool the instruction calls for that the manifest does not grant (a browser tool with no `capabilities.browser`, `run_command` with no exec commands, `fetch` with no egress host, a host tool with no target host, a workspace file tool with no filesystem access, a `<server>__<tool>` of a server not declared), which stage S6 sends to a person at publish. A rubric question at 2 or more (the gate's medium) is a finding and `flagged`; so is a draft question at 2 or more. A half the model could not answer for is `not_scanned`. This is not the publication scan: a submitted version is scanned in full whatever this said. Nothing of the package is kept or logged. `usage` is for the record, never a price (AI Review is 1 credit for a whole draft). Callers as for `POST /model-input/scan`. 422 `draft-unreadable` for a package with no `agent.yaml`, one that does not parse, or no instruction file; 413 `draft-too-large` past 32 files or 65,536 bytes of text; 503 `model-input-unavailable` when the deployment has no AI Review model that answers these question sets.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "job",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [],
     "body": {
@@ -307,6 +328,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Clear the caller's credentials, installs and settings, and keep the account (session only).",
     "description": "Revokes every personal access token and SSH key, deletes every remembered browser (the ones that skip the second factor), consumes every pending desktop sign-in code, ends every session but the caller's, removes every account install, and resets the display name and the notification settings to their defaults (every switch on; mail still goes only to a verified address). The account itself stays: the handle, the email, the sign-in account at the directory, organization memberships, QuickAgents with their versions and repositories, stars, the subscription and credits are untouched. Audited as `user.data_clear` with the count of each class; after the commit an extension event `user.data_cleared` carries the user id, so an extension clears what it holds for the account (hosted run history). Session only: a token is refused, and so is a request without the session's CSRF token.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -327,6 +350,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Clear every remembered browser of the caller's account.",
     "description": "Revokes all of the caller's remembered browsers, this one included: each is asked for the second factor at its next sign-in, since the directory that set its cookie finds no record behind it. Sessions and authenticators are untouched. Session-only: a PAT is refused (403), as on the session-revoking routes.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -347,6 +372,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "How many browsers skip the caller's second factor.",
     "description": "The number of the caller's live remembered browsers: browsers where \"Remember this device for 30 days\" was ticked and whose record has not expired or been revoked. There is no list: the account's control is one button that clears them all. A PAT-authenticated caller gets 0, as it gets an empty session list: a token is not a way to take an inventory of someone's browsers.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -367,6 +396,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Create an agent and its hosted git repository.",
     "description": "A private agent counts against the namespace's private-agent cap when the deployment's entitlements set one (the hosted product's subscription tiers): at the cap the answer is `422` with the problem type `private-agent-cap`, and the same on `PATCH` when an agent is turned private. A core registry caps nothing. A cap never deletes or hides an agent that is already private.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:publish"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -443,6 +476,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Start an async NDJSON audit export (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -484,8 +521,10 @@ export const ACTIONS: readonly Action[] = [
       "users"
     ],
     "summary": "Record a one-time grant for the desktop app's browser sign-in.",
-    "description": "Session-only. The server's own `/ui/authorize` page calls this after the user consents; the response is a short-lived, single-use `code` bound to the app's `state` nonce. No token is minted here — the desktop app exchanges the code at `POST /auth/desktop/exchange` from its own process, so the PAT never travels in a URL. The grant's scopes are fixed to the desktop set (agent:read, agent:publish, repo:read, repo:write, user:profile, run:read, run:write).",
+    "description": "Session-only. The server's own `/ui/authorize` page calls this after the user consents; the response is a short-lived, single-use `code` bound to the app's `state` nonce. No token is minted here — the desktop app exchanges the code at `POST /auth/desktop/exchange` from its own process, so the PAT never travels in a URL. The grant's scopes are fixed to the desktop set (agent:read, agent:publish, repo:read, repo:write, user:profile, run:read, run:write). With `runhost`, the grant is for a remote runhost instead: its token carries `credits:session` alone and is named `Runhost <name> (credits only)`.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -503,6 +542,11 @@ export const ACTIONS: readonly Action[] = [
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{8,128}$",
             "description": "The desktop app's nonce; the exchange must present the same value."
+          },
+          "runhost": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$",
+            "description": "A remote runhost's name. The grant then mints a token that can only open a credits session, for that runhost to pay for its runs' models, in place of the sign-in set."
           }
         }
       }
@@ -523,6 +567,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Start a domain claim; returns the DNS TXT challenge (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -567,6 +615,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Invite someone by email (admin). The invitation reserves a seat when it is sent and expires in seven days. Its token is a credential shown once in this response and stored only as a hash. It is also mailed to the address when the registry may write there: an address at the organization's own verified domain always, and any other address only when it belongs to an account whose address the registry has confirmed. Accepting an invitation sent to the organization's verified domain also confirms the accepting account's address, because the organization proved it controls that domain.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -624,6 +676,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Create a knowledge pack, empty, with its data key as the caller's wrapper wrapped it.",
     "description": "The client makes the pack's data key, has it wrapped (`POST /knowledge/keys/wrap`), and names it here; the registry checks that the wrapped key opens for the caller and keeps it beside the pack. The tree follows with `PUT /knowledge/packs/{packId}/tree`. A name is the pack's directory name: 1-64 lowercase letters, digits, `.`, `-` or `_`, starting with a letter or a digit, one per owner (409 `knowledge-name-taken`).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -684,6 +740,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Create an organization; the caller becomes its first admin.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -731,6 +791,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Create a shared pack, empty, with its data key wrapped for the organization (admins).",
     "description": "As `POST /knowledge/packs`, with the data key wrapped by `POST /orgs/{org}/knowledge/keys/wrap`: the registry checks that it opens for the organization. The pack is not exportable by members until an admin marks it. Recorded in the organization's audit log (`org.knowledge_create`).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -793,6 +857,514 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "createOrgReportDesign",
+    "method": "POST",
+    "path": "/orgs/{org}/report-designs",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Add a house report design to the organization's library (admins).",
+    "description": "As `POST /user/report-designs`, validated by the core's pkg/reportdesign the same way and refused 422 the same way, with two rules of the organization's own: the library holds ten designs, an eleventh is 409 `conflict`; and a design's name is unique within the organization, compared without regard to case, since a run names one, so a second of a name is 409 `conflict`. A document that carries `logo`, `coverImage` or `customCover` stores each as the core's own re-encoding of it. Recorded in the organization's audit log (`org.report_design_create`). The answer carries the design in its canonical form, its images only on `include=assets`.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
+        "schema": {
+          "title": "ReportDesignInclude",
+          "type": "string",
+          "description": "What a report design answer carries beyond the document.",
+          "enum": [
+            "assets"
+          ]
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "OrgReportDesignCreate",
+        "type": "object",
+        "required": [
+          "design"
+        ],
+        "properties": {
+          "design": {
+            "title": "ReportDesign",
+            "type": "object",
+            "description": "A report design, the theme document version 3: a whole brand. Defined by the core's pkg/reportdesign, whose JSON Schema this mirrors (a core test holds them equal). Beyond what the schema says: the accent must reach 4.5:1 contrast on white where it carries text (titleBlock `band`, headings `smallcaps` or `numbered`, or a cover that is drawn in the `band`, `largeType` or `plate` style, or `split` with no secondary) and 3:1 otherwise; the secondary 4.5:1 where a drawn `split` cover puts the brand on it and 3:1 otherwise; every text (`name`, the brand's lines, each header and footer slot) is one line with no control, line-break, bidirectional formatting or other invisible format characters; `brand.website` is a host name or an https address, drawn as text; a cover fact is named once; the custom cover's source is at most 32 KiB of text, its images at most six and 2 MB in all as stored, its thumbnail a PNG of at most 300 KB; each image's base64 holds a PNG or a JPEG within its bounds. Each colour's tint is derived: 12% of it over white. The ten built-in themes are each a value of it. `logo`, `coverImage` and `customCover` are optional, not counted in the 24 KB, answered only on `include=assets`, and null reads as none.",
+            "additionalProperties": false,
+            "required": [
+              "agentryTheme",
+              "name",
+              "basedOn",
+              "version",
+              "paper",
+              "fonts",
+              "accent",
+              "secondary",
+              "titleBlock",
+              "headings",
+              "headingScale",
+              "margins",
+              "tables",
+              "quotes",
+              "brand",
+              "header",
+              "footer",
+              "cover"
+            ],
+            "properties": {
+              "agentryTheme": {
+                "type": "integer",
+                "description": "The document version, always 3.",
+                "enum": [
+                  3
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "The design's label, a built-in's own name or the person's.",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "basedOn": {
+                "type": "string",
+                "description": "The built-in theme the design started from.",
+                "enum": [
+                  "plain",
+                  "classic",
+                  "modern",
+                  "editorial",
+                  "technical",
+                  "boardroom",
+                  "studio",
+                  "field",
+                  "civic",
+                  "lumen"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "description": "The design's revision.",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "paper": {
+                "type": "string",
+                "description": "A4, or US Letter.",
+                "enum": [
+                  "a4",
+                  "letter"
+                ]
+              },
+              "fonts": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "headings",
+                  "body",
+                  "code"
+                ],
+                "properties": {
+                  "headings": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Montserrat",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro",
+                      "Playfair Display",
+                      "Fraunces",
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  }
+                }
+              },
+              "accent": {
+                "type": "string",
+                "description": "The first colour, lower-case hex.",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              "secondary": {
+                "type": "string",
+                "description": "The second colour, lower-case hex, or empty for none.",
+                "pattern": "^(#[0-9a-f]{6})?$"
+              },
+              "titleBlock": {
+                "type": "string",
+                "enum": [
+                  "band",
+                  "bar",
+                  "ruled",
+                  "none"
+                ]
+              },
+              "headings": {
+                "type": "string",
+                "enum": [
+                  "rule",
+                  "bar",
+                  "smallcaps",
+                  "numbered",
+                  "plain"
+                ]
+              },
+              "headingScale": {
+                "type": "string",
+                "description": "How much larger than the body each heading level is set.",
+                "enum": [
+                  "compact",
+                  "regular",
+                  "generous"
+                ]
+              },
+              "margins": {
+                "type": "string",
+                "description": "The page's margins.",
+                "enum": [
+                  "narrow",
+                  "regular",
+                  "wide"
+                ]
+              },
+              "tables": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tinted",
+                  "banded"
+                ],
+                "properties": {
+                  "tinted": {
+                    "type": "boolean"
+                  },
+                  "banded": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "quotes": {
+                "type": "string",
+                "enum": [
+                  "callout",
+                  "plain"
+                ]
+              },
+              "brand": {
+                "type": "object",
+                "description": "Who the report is from; every line optional and drawn as text where a header, a footer or a cover asks for it.",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "strapline",
+                  "contact",
+                  "website",
+                  "confidentiality"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The {brand} token.",
+                    "maxLength": 60
+                  },
+                  "strapline": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "contact": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "A host name or an https address, drawn as text, never a link.",
+                    "maxLength": 120
+                  },
+                  "confidentiality": {
+                    "type": "string",
+                    "description": "The {confidentiality} token.",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "header": {
+                "type": "object",
+                "description": "The running header: from page 2 on a report, every page of a memo, never on a letter.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "slots"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "rule",
+                      "brandLine",
+                      "titleAndPage",
+                      "logoLeft"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "Left, centre and right: literal text and tokens from the closed set {title}, {author}, {date}, {page}, {pages}, {brand}, {section}, {confidentiality}, which the template substitutes before it sets the text; anything else between braces is literal.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "footer": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pageNumbers",
+                  "slots"
+                ],
+                "properties": {
+                  "pageNumbers": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "n",
+                      "nOfN"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "As the header's.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "cover": {
+                "type": "object",
+                "description": "The cover page.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "shows",
+                  "when"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "description": "A built-in layout, or custom for the design's custom cover, which falls back to band when it cannot be drawn.",
+                    "enum": [
+                      "band",
+                      "split",
+                      "geometric",
+                      "largeType",
+                      "framed",
+                      "plate",
+                      "custom"
+                    ]
+                  },
+                  "shows": {
+                    "type": "array",
+                    "description": "The facts the cover carries, each once.",
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "title",
+                        "subtitle",
+                        "author",
+                        "date",
+                        "brand",
+                        "logo",
+                        "confidentiality"
+                      ]
+                    }
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "long draws the cover for a titled report past the template's length threshold, always for every titled report, never for none.",
+                    "enum": [
+                      "long",
+                      "always",
+                      "never"
+                    ]
+                  }
+                }
+              },
+              "logo": {
+                "type": "object",
+                "description": "The person's logo, a PNG the core encoded from their upload, at most 512 KB and 1024 pixels each way; absent for none.",
+                "additionalProperties": false,
+                "required": [
+                  "png"
+                ],
+                "properties": {
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 699052
+                  }
+                }
+              },
+              "coverImage": {
+                "type": "object",
+                "description": "The design's cover image, drawn by the plate style and offered to a custom cover: a PNG or a JPEG the core encoded from the upload, at most 2 MB and 2048 pixels each way, under the key that names its format.",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "jpeg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  },
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  }
+                }
+              },
+              "customCover": {
+                "type": "object",
+                "description": "The design's custom cover, drawn when the cover style is custom: its Typst source, the images it may draw (each a PNG or a JPEG the core encoded, named by the renderer in this order) and a PNG thumbnail of its last render.",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "images"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "maxProperties": 1,
+                      "additionalProperties": false,
+                      "properties": {
+                        "jpeg": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        },
+                        "png": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        }
+                      }
+                    }
+                  },
+                  "thumbnail": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "png"
+                    ],
+                    "properties": {
+                      "png": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 409600
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "201",
+        "description": "The design, as stored."
+      }
+    ]
+  },
+  {
     "id": "createRulesetRelease",
     "method": "POST",
     "path": "/platform/ruleset-releases",
@@ -802,7 +1374,9 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Register a ruleset release (platform staff).",
     "description": "Records the versioned scanner bundle a deployment is running, so scan runs can name it. Omitting the body registers the server's own embedded bundle. Honours `Idempotency-Key`; re-registering the same semver returns the existing row.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "staff",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [],
     "body": {
@@ -846,6 +1420,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Create a team (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -891,6 +1469,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Mint a PAT. The secret is returned exactly once.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -915,7 +1495,7 @@ export const ACTIONS: readonly Action[] = [
             "items": {
               "title": "Scope",
               "type": "string",
-              "description": "PAT scopes. A token can do only what its scopes allow; a\nsession acts with the account's full authority. `run:write` lets a\ntoken start, feed and cancel a hosted run of a QuickAgent and\n`run:read` lets it read a run, its log and its artefacts — both are\nconsumed only by a registry that mounts the runs extension, and\nunlock nothing on one that does not. `agent:manage` takes the owner\nactions on a QuickAgent the caller administers (make it public or\nprivate, retire, restore, delete), which `org:admin`\nalso covers, and reaches none of its other settings. `knowledge:read` and\n`knowledge:write` read and write the account's knowledge packs.\n`secret:write` sets and deletes the account's hosted-run secrets and\nnever lists or reads one; it is consumed only by a registry that\nmounts the vault extension. `voice:read` reads the account's Writing\nVoice and `voice:write` puts, restores, sets and deletes it.\n`credits:session` opens, renews and ends a credits session, which\npays for a run's model with the account's credits, and does nothing\nelse: it is minted with no other scope, and every other route\nrefuses a token carrying it. It is consumed only by a registry that\nmounts the credits extension.\n",
+              "description": "PAT scopes. A token can do only what its scopes allow; a\nsession acts with the account's full authority. `run:write` lets a\ntoken start, feed and cancel a hosted run of a QuickAgent and\n`run:read` lets it read a run, its log and its artefacts — both are\nconsumed only by a registry that mounts the runs extension, and\nunlock nothing on one that does not. `agent:manage` takes the owner\nactions on a QuickAgent the caller administers (make it public or\nprivate, retire, restore, delete), which `org:admin`\nalso covers, and reaches none of its other settings. `knowledge:read` and\n`knowledge:write` read and write the account's knowledge packs.\n`secret:write` sets and deletes the account's hosted-run secrets and\nnever lists or reads one; it is consumed only by a registry that\nmounts the vault extension. `voice:read` reads the account's Writing\nVoice and `voice:write` puts, restores, sets and deletes it.\n`credits:session` opens, renews and ends a credits session, which\npays for a run's model with the account's credits, and does nothing\nelse: it is minted with no other scope, and every other route\nrefuses a token carrying it, but for revoking itself. It is consumed only by a registry that\nmounts the credits extension. `connection:broker` starts a sign-in\nthat the registry completes with the deployment's client secret, for\na vendor whose token endpoint needs one, collects its result, and\nrefreshes and revokes that connection, which stays on the person's\nmachine; nothing else. It is consumed only by a registry that mounts\nthe vault extension.\n",
               "enum": [
                 "repo:read",
                 "repo:write",
@@ -933,7 +1513,8 @@ export const ACTIONS: readonly Action[] = [
                 "secret:write",
                 "voice:read",
                 "voice:write",
-                "credits:session"
+                "credits:session",
+                "connection:broker"
               ]
             }
           },
@@ -957,6 +1538,509 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "createUserReportDesign",
+    "method": "POST",
+    "path": "/user/report-designs",
+    "tags": [
+      "users"
+    ],
+    "summary": "Add a report design to the caller's library.",
+    "description": "The design is validated by the core's pkg/reportdesign before it is stored: a document that breaks a rule (an unknown key, a name off a closed list, a font in a role it cannot take, a colour that is not `#rrggbb` or whose contrast on white is too low for where it goes, a text that is not one line, a cover fact twice, an image or a custom cover over its bounds, over 24 KB without them) is refused 422 (`validation`), the field named `design.<path>`. A version-2 document is refused the same way, with no mapping. The library holds ten designs: an eleventh is 409 `conflict`. `default` makes the new design the default, and the previous default an ordinary design of the library; without it the default is unchanged. A document that carries `logo`, `coverImage` or `customCover` stores each as the core's own re-encoding of it. The answer carries the design in its canonical form, its images only on `include=assets`.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
+        "schema": {
+          "title": "ReportDesignInclude",
+          "type": "string",
+          "description": "What a report design answer carries beyond the document.",
+          "enum": [
+            "assets"
+          ]
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "ReportDesignCreate",
+        "type": "object",
+        "required": [
+          "design"
+        ],
+        "properties": {
+          "design": {
+            "title": "ReportDesign",
+            "type": "object",
+            "description": "A report design, the theme document version 3: a whole brand. Defined by the core's pkg/reportdesign, whose JSON Schema this mirrors (a core test holds them equal). Beyond what the schema says: the accent must reach 4.5:1 contrast on white where it carries text (titleBlock `band`, headings `smallcaps` or `numbered`, or a cover that is drawn in the `band`, `largeType` or `plate` style, or `split` with no secondary) and 3:1 otherwise; the secondary 4.5:1 where a drawn `split` cover puts the brand on it and 3:1 otherwise; every text (`name`, the brand's lines, each header and footer slot) is one line with no control, line-break, bidirectional formatting or other invisible format characters; `brand.website` is a host name or an https address, drawn as text; a cover fact is named once; the custom cover's source is at most 32 KiB of text, its images at most six and 2 MB in all as stored, its thumbnail a PNG of at most 300 KB; each image's base64 holds a PNG or a JPEG within its bounds. Each colour's tint is derived: 12% of it over white. The ten built-in themes are each a value of it. `logo`, `coverImage` and `customCover` are optional, not counted in the 24 KB, answered only on `include=assets`, and null reads as none.",
+            "additionalProperties": false,
+            "required": [
+              "agentryTheme",
+              "name",
+              "basedOn",
+              "version",
+              "paper",
+              "fonts",
+              "accent",
+              "secondary",
+              "titleBlock",
+              "headings",
+              "headingScale",
+              "margins",
+              "tables",
+              "quotes",
+              "brand",
+              "header",
+              "footer",
+              "cover"
+            ],
+            "properties": {
+              "agentryTheme": {
+                "type": "integer",
+                "description": "The document version, always 3.",
+                "enum": [
+                  3
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "The design's label, a built-in's own name or the person's.",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "basedOn": {
+                "type": "string",
+                "description": "The built-in theme the design started from.",
+                "enum": [
+                  "plain",
+                  "classic",
+                  "modern",
+                  "editorial",
+                  "technical",
+                  "boardroom",
+                  "studio",
+                  "field",
+                  "civic",
+                  "lumen"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "description": "The design's revision.",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "paper": {
+                "type": "string",
+                "description": "A4, or US Letter.",
+                "enum": [
+                  "a4",
+                  "letter"
+                ]
+              },
+              "fonts": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "headings",
+                  "body",
+                  "code"
+                ],
+                "properties": {
+                  "headings": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Montserrat",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro",
+                      "Playfair Display",
+                      "Fraunces",
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  }
+                }
+              },
+              "accent": {
+                "type": "string",
+                "description": "The first colour, lower-case hex.",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              "secondary": {
+                "type": "string",
+                "description": "The second colour, lower-case hex, or empty for none.",
+                "pattern": "^(#[0-9a-f]{6})?$"
+              },
+              "titleBlock": {
+                "type": "string",
+                "enum": [
+                  "band",
+                  "bar",
+                  "ruled",
+                  "none"
+                ]
+              },
+              "headings": {
+                "type": "string",
+                "enum": [
+                  "rule",
+                  "bar",
+                  "smallcaps",
+                  "numbered",
+                  "plain"
+                ]
+              },
+              "headingScale": {
+                "type": "string",
+                "description": "How much larger than the body each heading level is set.",
+                "enum": [
+                  "compact",
+                  "regular",
+                  "generous"
+                ]
+              },
+              "margins": {
+                "type": "string",
+                "description": "The page's margins.",
+                "enum": [
+                  "narrow",
+                  "regular",
+                  "wide"
+                ]
+              },
+              "tables": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tinted",
+                  "banded"
+                ],
+                "properties": {
+                  "tinted": {
+                    "type": "boolean"
+                  },
+                  "banded": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "quotes": {
+                "type": "string",
+                "enum": [
+                  "callout",
+                  "plain"
+                ]
+              },
+              "brand": {
+                "type": "object",
+                "description": "Who the report is from; every line optional and drawn as text where a header, a footer or a cover asks for it.",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "strapline",
+                  "contact",
+                  "website",
+                  "confidentiality"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The {brand} token.",
+                    "maxLength": 60
+                  },
+                  "strapline": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "contact": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "A host name or an https address, drawn as text, never a link.",
+                    "maxLength": 120
+                  },
+                  "confidentiality": {
+                    "type": "string",
+                    "description": "The {confidentiality} token.",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "header": {
+                "type": "object",
+                "description": "The running header: from page 2 on a report, every page of a memo, never on a letter.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "slots"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "rule",
+                      "brandLine",
+                      "titleAndPage",
+                      "logoLeft"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "Left, centre and right: literal text and tokens from the closed set {title}, {author}, {date}, {page}, {pages}, {brand}, {section}, {confidentiality}, which the template substitutes before it sets the text; anything else between braces is literal.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "footer": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pageNumbers",
+                  "slots"
+                ],
+                "properties": {
+                  "pageNumbers": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "n",
+                      "nOfN"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "As the header's.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "cover": {
+                "type": "object",
+                "description": "The cover page.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "shows",
+                  "when"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "description": "A built-in layout, or custom for the design's custom cover, which falls back to band when it cannot be drawn.",
+                    "enum": [
+                      "band",
+                      "split",
+                      "geometric",
+                      "largeType",
+                      "framed",
+                      "plate",
+                      "custom"
+                    ]
+                  },
+                  "shows": {
+                    "type": "array",
+                    "description": "The facts the cover carries, each once.",
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "title",
+                        "subtitle",
+                        "author",
+                        "date",
+                        "brand",
+                        "logo",
+                        "confidentiality"
+                      ]
+                    }
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "long draws the cover for a titled report past the template's length threshold, always for every titled report, never for none.",
+                    "enum": [
+                      "long",
+                      "always",
+                      "never"
+                    ]
+                  }
+                }
+              },
+              "logo": {
+                "type": "object",
+                "description": "The person's logo, a PNG the core encoded from their upload, at most 512 KB and 1024 pixels each way; absent for none.",
+                "additionalProperties": false,
+                "required": [
+                  "png"
+                ],
+                "properties": {
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 699052
+                  }
+                }
+              },
+              "coverImage": {
+                "type": "object",
+                "description": "The design's cover image, drawn by the plate style and offered to a custom cover: a PNG or a JPEG the core encoded from the upload, at most 2 MB and 2048 pixels each way, under the key that names its format.",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "jpeg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  },
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  }
+                }
+              },
+              "customCover": {
+                "type": "object",
+                "description": "The design's custom cover, drawn when the cover style is custom: its Typst source, the images it may draw (each a PNG or a JPEG the core encoded, named by the renderer in this order) and a PNG thumbnail of its last render.",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "images"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "maxProperties": 1,
+                      "additionalProperties": false,
+                      "properties": {
+                        "jpeg": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        },
+                        "png": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        }
+                      }
+                    }
+                  },
+                  "thumbnail": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "png"
+                    ],
+                    "properties": {
+                      "png": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 409600
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Make the new design the default. Off, the default is unchanged, so an account whose first design is added without it still has no default."
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "201",
+        "description": "The design, as stored."
+      }
+    ]
+  },
+  {
     "id": "createWebhook",
     "method": "POST",
     "path": "/orgs/{org}/webhooks",
@@ -965,6 +2049,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Create a webhook endpoint (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -995,9 +2083,29 @@ export const ACTIONS: readonly Action[] = [
           },
           "events": {
             "type": "array",
-            "description": "The events the endpoint subscribes to, by name, from the closed catalogue: agent.created, version.submitted, version.published, version.rejected, version.needs_review, version.yanked, agent.quarantined, agent.reinstated, advisory.published, agent.dependency_alert, scan.completed, member.added, member.removed, policy.updated and run.ended (a run of one of the organization's QuickAgents In Agentry ended; delivered only where the registry runs QuickAgents). A name outside the catalogue is refused with 422.\n",
+            "description": "The events the endpoint subscribes to. Any other name is refused with 422.",
             "items": {
-              "type": "string"
+              "title": "WebhookEventType",
+              "type": "string",
+              "description": "An event an endpoint can subscribe to. `run.ended` (a run of one of the organization's QuickAgents In Agentry ended, in any state) is delivered only where the registry runs QuickAgents, and `managed.updated` (the organization's administrators changed its managed settings) only where it keeps them.",
+              "enum": [
+                "agent.created",
+                "version.submitted",
+                "version.published",
+                "version.rejected",
+                "version.needs_review",
+                "version.yanked",
+                "agent.quarantined",
+                "agent.reinstated",
+                "advisory.published",
+                "agent.dependency_alert",
+                "scan.completed",
+                "member.added",
+                "member.removed",
+                "policy.updated",
+                "run.ended",
+                "managed.updated"
+              ]
             }
           }
         }
@@ -1020,6 +2128,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Approve or reject a version under review (not its author, unless platform staff).",
     "description": "An author cannot decide their own version (403), whatever their organization role. Platform staff may decide any item, their own versions included; the decision's audit event then carries `self_decision: true`.",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1073,6 +2185,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Decline a pending member (admin): the pending membership is removed and no seat is consumed. An active member is removed with DELETE instead.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1111,6 +2227,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Decommission the organization (admin; session only). It enters a read-only hold — members keep read and export — and at the end of the hold its agents, repositories, blobs and invitations are erased, its handle and domain released. The body must repeat the organization's handle. The last admin goes with it: this is the one way an organization loses its last admin (409 last-admin everywhere else).",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [
@@ -1165,6 +2283,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Remove the caller's record for a QuickAgent (idempotent).",
     "description": "204 whether or not a record existed, and whether or not the name resolves: the row is the caller's own, so no QuickAgent is read and nothing is learned about one — a record whose QuickAgent the caller can no longer read is removed by the ref the list shows for it. Audited as `agent.uninstall` when a record went. A PAT needs `user:profile`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1204,6 +2326,11 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Delete an agent (the namespace's administrators).",
     "description": "A token needs `agent:manage` or `org:admin`. An agent with no version row is deleted outright, with its hosted repository. An agent with version history is deleted as a tombstone: every published or quarantined version is yanked, the agent becomes private, and every route by name, the git transport and hosted runs answer the 404 a missing name gets, to everyone. Nothing is removed — version rows are kept forever, and the archives, receipts and audit trail stay — and the name stays held in its namespace: creating it again answers `409 name-held`. It cannot be undone. A tombstone needs `confirm` set to the agent's name (`422 confirm-name` otherwise). Refused with `409` while a version is still in the pipeline or in review, and while the agent carries trust & safety records (advisories, abuse reports, a quarantine or a block), which outlive the publisher's wish to remove it.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:manage",
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1260,6 +2387,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Erase the caller's account (GDPR flow).",
     "description": "Purges personal data and pseudonymizes the account. Published public versions are never deleted: they are either yanked, so already-installed copies keep verifying, or the personal-namespace agents are transferred to an organization the caller administers. When the account has published public versions the choice is explicit: omitting `publishedContent` is a 400, never a silent yank. When the deployment holds credentials in a directory service that an extension of the server reaches, the sign-in account there is deleted in the same step; the outcome is audited as `user.directory_erase` and returned in the `X-Agentry-Directory-Erasure` header. A failed directory attempt does not undo the registry's erasure: the directory retries it where it can (`pending`), and one that does not complete is raised to the operator. An account that is an organization's last admin is refused (409 last-admin) until another admin is in place; a transfer that would put the organization over its private-agent cap is refused (422 private-agent-cap) with nothing erased. The erased account's memberships go with it.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [
@@ -1303,6 +2432,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Delete one of the caller's packs, its stored trees and its wrapped key.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1333,6 +2466,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Delete a shared pack, its stored trees and its wrapped key (admins).",
     "description": "Recorded in the organization's audit log (`org.knowledge_delete`). A member's downloaded copy stays sealed under a data key only the organization's unwrap opens.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1371,6 +2508,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove the organization's logo (admin).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1392,6 +2533,182 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "deleteOrgReportDesign",
+    "method": "DELETE",
+    "path": "/orgs/{org}/report-designs/{designId}",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Remove one of the organization's house report designs, images included (admins).",
+    "description": "Another organization's design, or one already gone, is 404. Recorded in the organization's audit log (`org.report_design_delete`).",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "204",
+        "description": "Removed."
+      }
+    ]
+  },
+  {
+    "id": "deleteOrgReportDesignCoverImage",
+    "method": "DELETE",
+    "path": "/orgs/{org}/report-designs/{designId}/cover-image",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Remove the cover image from one of the organization's house report designs (admins).",
+    "description": "The design stays. Removing a cover image that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, now without a cover image."
+      }
+    ]
+  },
+  {
+    "id": "deleteOrgReportDesignCustomCover",
+    "method": "DELETE",
+    "path": "/orgs/{org}/report-designs/{designId}/custom-cover",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Remove the custom cover from one of the organization's house report designs (admins).",
+    "description": "The design stays, its cover style included. Removing a custom cover that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, now without a custom cover."
+      }
+    ]
+  },
+  {
+    "id": "deleteOrgReportDesignLogo",
+    "method": "DELETE",
+    "path": "/orgs/{org}/report-designs/{designId}/logo",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Remove the logo from one of the organization's house report designs (admins).",
+    "description": "The design stays. Removing a logo that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, now without a logo."
+      }
+    ]
+  },
+  {
     "id": "deleteTeam",
     "method": "DELETE",
     "path": "/orgs/{org}/teams/{team}",
@@ -1400,6 +2717,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Delete a team (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1430,22 +2751,142 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
-    "id": "deleteUserReportLogo",
+    "id": "deleteUserReportDesign",
     "method": "DELETE",
-    "path": "/user/report-settings/logo",
+    "path": "/user/report-designs/{designId}",
     "tags": [
       "users"
     ],
-    "summary": "Remove the logo from the caller's report design.",
-    "description": "The design stays. Removing a logo that is not there is not an error.",
+    "summary": "Remove one of the caller's report designs, images included.",
+    "description": "Removing the default leaves the account with no default. Another account's design, or one already gone, is 404.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
-    "params": [],
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "204",
+        "description": "Removed."
+      }
+    ]
+  },
+  {
+    "id": "deleteUserReportDesignCoverImage",
+    "method": "DELETE",
+    "path": "/user/report-designs/{designId}/cover-image",
+    "tags": [
+      "users"
+    ],
+    "summary": "Remove the cover image from one of the caller's report designs.",
+    "description": "The design stays. Removing a cover image that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
     "responses": [
       {
         "code": "200",
-        "description": "The settings, now without a logo."
+        "description": "The design, now without a cover image."
+      }
+    ]
+  },
+  {
+    "id": "deleteUserReportDesignCustomCover",
+    "method": "DELETE",
+    "path": "/user/report-designs/{designId}/custom-cover",
+    "tags": [
+      "users"
+    ],
+    "summary": "Remove the custom cover from one of the caller's report designs.",
+    "description": "The design stays, its cover style included: a `custom` style with no custom cover draws the band style. Removing a custom cover that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, now without a custom cover."
+      }
+    ]
+  },
+  {
+    "id": "deleteUserReportDesignLogo",
+    "method": "DELETE",
+    "path": "/user/report-designs/{designId}/logo",
+    "tags": [
+      "users"
+    ],
+    "summary": "Remove the logo from one of the caller's report designs.",
+    "description": "The design stays. Removing a logo that is not there is not an error. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, now without a logo."
       }
     ]
   },
@@ -1458,6 +2899,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Delete the caller's voice, every version of it and its data key.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -1477,6 +2922,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Delete a webhook endpoint (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1515,6 +2964,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Drop the caller's pending version, in review or flagged.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -1538,6 +2991,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The pack's sealed tree, as stored; the client opens it with the unwrapped data key (409 `knowledge-scanning` while it is scanned).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1567,6 +3024,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "A shared pack's sealed tree, as stored, for any active member (409 `knowledge-scanning` while it is scanned).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1605,6 +3066,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Download the release archive (counts an install).",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1661,6 +3126,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Exchange a desktop sign-in code for the PAT it granted.",
     "description": "Unauthenticated; the code is the credential. Single use, bound to the `state` nonce the desktop app generated, and valid for 60 seconds from the grant. The PAT is minted at this moment and returned exactly once, like `createToken`. Rate-limited with the login class.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -1702,6 +3169,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The pack's tree, decrypted as it streams, to its owner alone.",
     "description": "The canonical tar of the pack's `wiki/` and `sources/`, whose SHA-256 is the pack's digest; `Cache-Control: no-store`; 404 to anyone but the owner; 409 `knowledge-scanning` while the pack is scanned.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1732,6 +3203,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "A shared pack's tree, decrypted as it streams, to an admin, or to a member once the pack is marked exportable.",
     "description": "As `GET /knowledge/packs/{packId}/export`. A member's export of a pack not marked exportable is 403 `knowledge-not-exportable`. Recorded in the organization's audit log (`org.knowledge_export`).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1771,6 +3246,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Fork a public agent into a namespace the caller may create in.",
     "description": "Makes a private copy of a public agent: a new agent in `namespace`, under the origin's name unless `name` gives another, that records the origin and the published version it was taken from, for good. A fork is never public (`PATCH` to public answers `409 fork-stays-private`). The fork is answered `202` with `forkState: copying`: a worker then copies from the origin's repository the forked release's commit and its history, when the release was tagged and scanned, and nothing else (no other branch or tag; objects copied rather than shared), writes one commit, \"Fork of ns/name@version\", on top of it or, with nothing copied, from the release's archive, that renames the manifest into the fork's namespace, tags it with the origin's version and submits it through the pipeline like any submission, charged like one. `forkState` is then `ready`, or `failed` with `forkDetail` saying why. The origin must be readable, public, neither quarantined nor blocked, and have a published version; the caller must be able to create a private agent in `namespace` (its owner, or an active member of the organization), within its agent quota and private-agent cap. A name the namespace already has answers `409 name-taken`; one a deleted agent holds, `409 name-held`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:publish"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1833,11 +3312,13 @@ export const ACTIONS: readonly Action[] = [
     "method": "GET",
     "path": "/advisories/{advisoryId}",
     "tags": [
-      "platform"
+      "advisories"
     ],
     "summary": "One published advisory (permalink); public agents only.",
     "description": "Only an advisory against a public agent resolves; any other id is a 404, so a private agent's advisory is not discoverable by id. A holder of the agent's release reads it through `affecting`.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1868,6 +3349,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Agent metadata (public agents readable by anyone).",
     "description": "A public agent is readable by anyone. A private agent is readable by its owner, the owning org's admins, and anyone holding a grant on it; every other caller, anonymous included, gets the 404 a missing name gets — never a 401 or 403 that would confirm the name exists. The same rule holds on every route under `/agents/{ns}/{name}`.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1907,6 +3392,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The agent README rendered to sanitized HTML.",
     "description": "Markdown is rendered server-side through a strict allowlist: no raw HTML, no user styles, no SVG, external links rewritten, and invisible or bidi Unicode replaced with visible placeholders.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1954,6 +3443,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Star count and install counts for an agent.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -1992,6 +3485,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Poll an audit export's status and download reference (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2031,6 +3528,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Agentry's connectors and this deployment's public client ids.",
     "description": "Every connector this build's catalogue holds: the vendor products whose servers Agentry has vetted. A connector whose app is a public client carries the `publicClientId` this deployment registered for it, which a client uses for a local sign-in to that connector's servers; it is absent where the deployment has configured none. No client secret is ever listed.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2050,6 +3549,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The authenticated user.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2069,6 +3572,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Which organization the caller's verified email domain belongs to. 403 email-unverified until the address is verified.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2088,7 +3595,9 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Read an invitation by its token (session only). Says which organization and role it offers and whether the signed-in account may accept it.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "session",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -2116,6 +3625,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "One of the caller's packs with its scan report; 404 to anyone else.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2145,6 +3658,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "What the caller keeps in the registry against their allocation.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2160,11 +3677,13 @@ export const ACTIONS: readonly Action[] = [
     "method": "GET",
     "path": "/ruleset-releases/latest/attestation",
     "tags": [
-      "platform"
+      "meta"
     ],
     "summary": "DSSE attestation over the bundle `…/latest/bundle` serves.",
     "description": "An in-toto statement (predicate `https://agentry.dev/attestation/ruleset/v1`) whose subject digest is the bundle's content digest, signed with the registry's release-signing key (`/.well-known/agentry/signing-keys.json`). Lets `agentry validate --rules-update` verify a fetched bundle by signature rather than only by the digest the same server advertised. The worker signs it at start and stores it, so every replica serves the same envelope. 404 when the registry does not sign (`signing.kind: none`), or when no process holding the signing key has started with this bundle yet (a rolling deploy).",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2185,6 +3704,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The newest published S3/S4 rule bundle, for `agentry validate --rules-update`.",
     "description": "Returns the deployment's rule bundle as an uncompressed tar of the bundle directory (`bundle.yaml` plus the family YAML files), exactly the bytes `pkg/rules.LoadBundle` reads. The advertised identity travels in headers so a client can check what it got without unpacking first: `X-Agentry-Bundle-Semver`: the ruleset release semver; `X-Agentry-Bundle-Digest`: the `sha256:<hex>` content digest recorded on the `ruleset_releases` row; `ETag`: the same digest. The digest is the pin: a client MUST recompute it over the received bundle and refuse a mismatch. Bundle-level *signatures* do not exist yet; this endpoint pins by digest only.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2203,8 +3724,10 @@ export const ACTIONS: readonly Action[] = [
       "mcp-servers"
     ],
     "summary": "The registry's last vulnerability check of one MCP server package version.",
-    "description": "What S7 recorded for the exact package version: `safe` means no known advisories at `lastCheckedAt`, `vulnerable` lists them, `error` means the last lookup failed and the advisories are the last known. Each advisory carries its own `severity` and the gate's rating of it, `gateSeverity`. 404 when no manifest has ever declared this version. The runner asks here before installing a declared server.",
+    "description": "What S7 recorded for the exact package version: `not_affected` means no known advisory named it at `lastCheckedAt`, `vulnerable` lists them, `error` means the last lookup failed and the advisories are the last known. Each advisory carries its own `severity` and the gate's rating of it, `gateSeverity`. 404 when no manifest has ever declared this version. The runner asks here before installing a declared server.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2253,6 +3776,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Server version and self-host feature flags.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2272,6 +3797,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Organization profile (public fields; settings for admins).",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2309,6 +3838,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "One of the organization's shared packs with its scan report.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2347,6 +3880,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "What the organization keeps in the registry against the allocation its packs draw on.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2377,6 +3914,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The organization's logo, as this registry re-encoded it.",
     "description": "A raster the core decoded and encoded again from the pixels: the bytes an admin uploaded are never what is served. The type is pinned and not sniffed. The URL an organization's resource carries (`logoUrl`) names the content by its `v`, and that URL is served as immutable for a year; the bare path, or one whose `v` is no longer the logo served, answers the current logo with `no-cache`. Clients render `logoUrl` as given and never build the path. 404 when the organization has none, or is not one the caller may see.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2406,6 +3945,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The org policy overlay (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2427,6 +3970,64 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "getOrgReportDesign",
+    "method": "GET",
+    "path": "/orgs/{org}/report-designs/{designId}",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "One of the organization's house report designs, for any active member.",
+    "description": "The design in its canonical form. Its images (`logo`, `coverImage`, `customCover`) come only with `include=assets`: a run that draws them asks for them, a console that lists them does not. Another organization's design is 404.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
+        "schema": {
+          "title": "ReportDesignInclude",
+          "type": "string",
+          "description": "What a report design answer carries beyond the document.",
+          "enum": [
+            "assets"
+          ]
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design."
+      }
+    ]
+  },
+  {
     "id": "getPlatformPolicy",
     "method": "GET",
     "path": "/platform/policy",
@@ -2435,6 +4036,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The read-only platform baseline policy.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2454,6 +4057,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "One file's content from the archive under review (reviewer/staff).",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2492,6 +4099,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "One review item with its findings bundle.",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2513,6 +4124,34 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "getUserManagedSettings",
+    "method": "GET",
+    "path": "/user/managed-settings",
+    "tags": [
+      "users"
+    ],
+    "summary": "The managed settings the caller's organization set for them, signed.",
+    "description": "The values an organization's admins set for this member's Agentry clients, as a DSSE envelope of payload type `application/vnd.agentry.managed-settings+json` signed with the registry's release-signing key (the keys at `/.well-known/agentry/signing-keys.json`). The payload is described by `schemas/managed-settings-1.schema.json`, or, for a document bound to the members it is for, `schemas/managed-settings-2.schema.json`. The registry sets its `registry` field and, in a bound document, its `members`. A client accepts a document only from the registry it is signed in to, and a bound one only when `members` names the signed-in account; the registry never serves a bound document to an account it does not name. A locked setting is one the member cannot change; one that is not locked is an organization default. The answer is 204 when no settings apply to the caller, and 503 when the registry has no signing key or no base URL, since an unsigned or unbound document is never served.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The signed managed settings."
+      },
+      {
+        "code": "204",
+        "description": "No managed settings apply to the caller."
+      }
+    ]
+  },
+  {
     "id": "getUserNotificationSettings",
     "method": "GET",
     "path": "/user/notifications",
@@ -2522,6 +4161,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "How the registry's alerts reach the caller.",
     "description": "Email per kind of notification, and whether the dependency-alert banner shows in a front end (the site reads it). An account that never changed anything reads back with everything on.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2541,6 +4184,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Public profile for a user handle.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2570,32 +4215,43 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
-    "id": "getUserReportSettings",
+    "id": "getUserReportDesign",
     "method": "GET",
-    "path": "/user/report-settings",
+    "path": "/user/report-designs/{designId}",
     "tags": [
       "users"
     ],
-    "summary": "The report design the caller's PDF reports take.",
-    "description": "A profile setting: the whole report design, a theme document version 2, that `export_pdf` renders with in the caller's runs. The model never chooses it. An account that never chose reads back with no `design`, which is not the same as Plain: a signed-in client then falls to its own configuration, else Plain.",
+    "summary": "One of the caller's report designs.",
+    "description": "The design in its canonical form. Its images (`logo`, `coverImage`, `customCover`) come only with `include=assets`: a client that does not draw them reads the document without them. Another account's design is 404.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
       {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
         "name": "include",
         "in": "query",
         "required": false,
-        "description": "`logo` answers the design with its logo, if the person has one. Without it the design comes without a `logo` key, so a client built before logos still reads it.",
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
         "schema": {
-          "title": "ReportSettingsInclude",
+          "title": "ReportDesignInclude",
           "type": "string",
-          "description": "What a report settings answer carries beyond the design.",
+          "description": "What a report design answer carries beyond the document.",
           "enum": [
-            "logo"
-          ],
-          "x-enum-varnames": [
-            "ReportSettingsIncludeLogo"
+            "assets"
           ]
         }
       }
@@ -2603,7 +4259,7 @@ export const ACTIONS: readonly Action[] = [
     "responses": [
       {
         "code": "200",
-        "description": "The settings."
+        "description": "The design."
       }
     ]
   },
@@ -2616,6 +4272,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The signed DSSE attestation, verbatim.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2668,6 +4328,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Read one file from the version's release archive.",
     "description": "Text files return UTF-8 content up to the display cap with a truncation flag; binary files return metadata only (binary true), never raw bytes. Same access gate as listVersionFiles.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2728,6 +4392,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "One version with its state and archive identity.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2775,6 +4443,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The validated manifest (canonical JSON).",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2822,6 +4494,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The scan report for a version (findings, ruleset, verdict).",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2869,6 +4545,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The caller's Writing Voice, every version's text with its review.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2882,8 +4562,12 @@ export const ACTIONS: readonly Action[] = [
         "description": "The caller keeps no voice here (`voice-not-found`)."
       },
       {
+        "code": "409",
+        "description": "The key that sealed the voice no longer exists, so its text can no longer be opened (`voice-unopenable`). Every voice route but the delete answers so; delete the voice to start again."
+      },
+      {
         "code": "503",
-        "description": "The store is off (`voice-unconfigured`) — no key wrapper, or no Jev judge to review voices with."
+        "description": "The store is off (`voice-unconfigured`) — no key wrapper, or no AI Review model that can review a voice."
       }
     ]
   },
@@ -2896,6 +4580,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Get a webhook endpoint (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2934,6 +4622,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Abuse reports for triage (platform staff).",
     "public": false,
+    "caller": "staff",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -2980,6 +4672,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The caller's account installs, composed for a list.",
     "description": "Every record the caller holds, newest change first. A record whose QuickAgent the caller can no longer read — made private to them, its organization suspended — is listed as the bare `ref` with `readable: false` and nothing else, so the list tells a former reader nothing they did not already know. A PAT needs `user:profile`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -2995,11 +4691,13 @@ export const ACTIONS: readonly Action[] = [
     "method": "GET",
     "path": "/advisories",
     "tags": [
-      "platform"
+      "advisories"
     ],
     "summary": "Published advisories — for one agent, or the global feed.",
     "description": "With `affecting`, the advisories against that agent (newest first), under the agent's own read rule: a private agent's advisories are its readers' (the owning user, the owning org's admins, and anyone holding a grant on the agent), and anyone else — anonymous or signed in — gets the 404 a missing name gets, so the agent's existence is not discoverable here. The one exception is a holder of one of its releases: a signed-in caller whose account install names the agent, or any caller presenting with `digest` the archive digest of a version of it that was ever published, gets its advisories whatever its visibility, retired or deleted state now, so the people who installed it while it was public still learn of an advisory published after it went private. Without it, the global feed: every published advisory against a public agent, newest first, keyset-paged with `cursor`/`limit` and a `Link: rel=\"next\"` header. Each item carries `agent` (`ns/name`) so a feed reader can find the affected QuickAgent.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3059,8 +4757,12 @@ export const ACTIONS: readonly Action[] = [
       "agents"
     ],
     "summary": "Recent activity for an agent.",
-    "description": "Drawn from the audit log. Anyone who can see a public agent gets the public-safe subset: publishes and yanks; callers with an explicit read grant (or namespace-derived read) see the fuller stream including submissions, settings changes, and grant changes.",
+    "description": "Drawn from the audit log. Anyone who can see a public agent gets the public subset: publishes and yanks; callers with an explicit read grant (or namespace-derived read) see the fuller stream including submissions, settings changes, and grant changes.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3120,6 +4822,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List explicit grants (maintain).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3159,6 +4865,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "List agents in a namespace (public ones for everyone).",
     "description": "Public agents for everyone; the private ones too for the namespace's owner and the active members of its organization. A deleted agent is never listed. The publisher's page narrows and orders the list with `q`, `state`, `forks` and `sort`, and each agent carries `installs30d`, `lastSubmittedAt`, `forkCount` on a public agent, `forkedFrom` and `forkState` on a fork and, when it is retired, `retiredAt`.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3239,6 +4947,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Public agents tagged with {tag}.",
     "description": "Matches the tag list of each agent's latest published manifest (`manifest.tags`, V8). Blocked agents never appear.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3289,6 +4999,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List domain claims (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3318,6 +5032,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List the organization's open invitations (admin).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3347,6 +5065,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The caller's knowledge packs, by name.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3371,6 +5093,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "An account's or an organization's packs by name and size, for support (platform staff).",
     "description": "Names, states and sizes only: never a byte of content, a digest, a scan report or a key.",
     "public": false,
+    "caller": "staff",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3400,6 +5126,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Org audit events, newest first (admin+; cursor paged).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3455,6 +5185,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "The organization's shared packs, by name, for any active member.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3484,6 +5218,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List members with roles (members can view).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3505,15 +5243,53 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "listOrgReportDesigns",
+    "method": "GET",
+    "path": "/orgs/{org}/report-designs",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "The organization's house report designs, for any active member.",
+    "description": "Up to ten named report designs the organization's admins keep, oldest first, which a member picks for a run by the organization's handle and the design's name. There is no default: a run that picks none takes the person's own default. Membership is read at every call, and a signed-in caller who is not an active member of the organization is answered 404, so the route says nothing of what an organization keeps to anyone outside it. The images are not listed; each entry says which it has.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The organization's library."
+      }
+    ]
+  },
+  {
     "id": "listPlatformAudit",
     "method": "GET",
     "path": "/platform/audit",
     "tags": [
-      "audit"
+      "platform"
     ],
     "summary": "Audit events across every org (platform staff).",
     "description": "The staff-wide slice of the audit log, newest first. Staff access to it is itself audited, one event per call.",
     "public": false,
+    "caller": "staff",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3573,6 +5349,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Reports of the scheduled red-team job against the S3/S4 gate (platform staff).",
     "description": "Newest first. Each report is one run of the attack corpus's rewrites (paraphrase, encoding, unicode and obfuscation mutators) scanned with the rule bundle in service, and lists the rewrites an expected rule no longer caught. Report-only: nothing on the publish path reads these.",
     "public": false,
+    "caller": "staff",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3604,6 +5384,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "File inventory of the archive under review (reviewer/staff).",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3634,6 +5418,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Pending review items (platform staff, or an org's security_reviewer for its queue).",
     "description": "The platform queue is platform staff's. An org queue is that organization's reviewers' and platform staff's; staff may leave `org` out to list every organization's pending items, and anyone else must name it (422).",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3685,6 +5473,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Ruleset releases, newest first (platform staff).",
     "public": false,
+    "caller": "staff",
+    "scopes": [
+      "audit:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3704,6 +5496,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List the caller's SSH public keys for the git transport.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3723,6 +5519,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List team members (org members can view).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3761,6 +5561,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List teams (members can view).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3790,6 +5594,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List the caller's personal access tokens (metadata only).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3810,6 +5618,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "The caller's own activity — the audit events they performed.",
     "description": "Sign-ins, tokens and SSH keys created or revoked, profile and notification changes, publishes and reviews, newest first, with the address and user agent each was performed from. Keyset-paged like the agent activity feed.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3848,8 +5660,12 @@ export const ACTIONS: readonly Action[] = [
       "users"
     ],
     "summary": "Open dependency alerts on published versions the caller submitted.",
-    "description": "A dependency alert says a published version declares an MCP server version that the daily sweep found to carry a newly known high or critical vulnerability. It closes on its own when the version is yanked, quarantined or blocked, or when the advisory is withdrawn; publishing a fixed version does not close the old version's alert. A front end shows these; the site renders them as the banner after sign-in and on the dashboard.",
+    "description": "A dependency alert says a published version declares an MCP server version that the daily sweep found to carry a newly known high or critical vulnerability. It closes on its own when the version is yanked, quarantined or blocked, or when the advisory is withdrawn; publishing a fixed version does not close the old version's alert. The registry has no page for these: a client that manages the account shows them.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3857,6 +5673,30 @@ export const ACTIONS: readonly Action[] = [
       {
         "code": "200",
         "description": "Open alerts, newest first."
+      }
+    ]
+  },
+  {
+    "id": "listUserReportDesigns",
+    "method": "GET",
+    "path": "/user/report-designs",
+    "tags": [
+      "users"
+    ],
+    "summary": "The caller's report design library.",
+    "description": "Up to ten named report designs, oldest first, and which one is the default: the design `export_pdf` renders with in the caller's runs when the run picks none. The model never chooses a design. An account with no designs, or none as the default, reads back with no `default`, which is not the same as Plain: a signed-in client then falls to its own configuration, else Plain. The images are not listed; each entry says which it has.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The library."
       }
     ]
   },
@@ -3870,6 +5710,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "List the caller's active browser sessions.",
     "description": "Sessions are cookie sessions. A PAT-authenticated caller has no sessions of its own, so the list is empty (200, not an error). A PAT is not a way to enumerate someone's browser sessions.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -3877,6 +5721,72 @@ export const ACTIONS: readonly Action[] = [
       {
         "code": "200",
         "description": "Active, unexpired, unrevoked sessions, most recently seen first."
+      }
+    ]
+  },
+  {
+    "id": "listUserSubmissions",
+    "method": "GET",
+    "path": "/user/submissions",
+    "tags": [
+      "users"
+    ],
+    "summary": "The versions the caller submitted, with where each stands.",
+    "description": "Every version the caller submitted, newest first, in any state: scanning, held for review (with when its review opened), published, rejected, withdrawn, quarantined, yanked or blocked. A version of a QuickAgent the caller can no longer read is left out. The report of each is `GET /agents/{ns}/{name}/versions/{version}/report`. Keyset-paged like the activity feed; `status` narrows the list to one state.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 30
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "title": "VersionStatus",
+          "type": "string",
+          "description": "Publication state machine states. `approved` is reserved and never produced: a reviewer's approval publishes directly (needs_review → published), so clients will not observe it; it is kept because removing an enum value is a breaking change. `withdrawn`: the publisher took the version back while it waited in review; terminal, never installable.\n",
+          "enum": [
+            "submitted",
+            "scanning",
+            "needs_review",
+            "approved",
+            "published",
+            "rejected",
+            "yanked",
+            "quarantined",
+            "blocked",
+            "withdrawn"
+          ]
+        }
+      }
+    ],
+    "responses": [
+      {
+        "code": "200",
+        "description": "The page."
       }
     ]
   },
@@ -3890,6 +5800,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "List the files inside the version's release archive.",
     "description": "The same inventory a reviewer sees, opened under the download access gate: published and yanked versions list, blocked versions return 410, quarantined versions 409. Browsing does not count an install.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3941,6 +5855,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Version history, newest first.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -3979,6 +5897,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Recent delivery attempts for an endpoint (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4038,6 +5960,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "List webhook endpoints (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4067,6 +5993,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Revoke the current session.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -4087,6 +6015,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Send a test delivery to an endpoint (admin+).",
     "description": "Enqueues a signed `ping` delivery through the ordinary webhook machinery (same signature header, same SSRF guard, same retry schedule), so the recorded attempt appears in `GET …/{id}/deliveries`. Honours `Idempotency-Key`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4124,9 +6056,11 @@ export const ACTIONS: readonly Action[] = [
       "platform"
     ],
     "summary": "Quarantine, block, or reinstate an agent (platform staff).",
-    "description": "Quarantine and block take effect before the response. Reinstate clears the agent's flag and asks for a fresh scan of each of its blocked and quarantined versions, then returns; it publishes nothing itself. A version is published again, signed as any publication is, only when the gate's verdict on its new scan is publish, and its open review item is closed with the reinstate's reason. Every other version stays held: a blocked one becomes quarantined once its verdict exists, and each has an open platform review item for a person to decide against the new scan. A version admitted without a scan has no scan to judge and stays as it is.",
+    "description": "Quarantine and block take effect before the response. Reinstate clears the agent's flag and asks for a fresh scan of each of its blocked and quarantined versions, then returns; it publishes nothing itself. A version is published again, signed as any publication is, only when the gate's verdict on its new scan is publish, and its open review item is closed with the reinstate's reason. Every other version stays held: a blocked one becomes quarantined once its verdict exists, and each has an open platform review item for a person to decide against the new scan. A version admitted without a scan has no scan to decide on and stays as it is.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "staff",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -4198,6 +6132,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Record a QuickAgent release as installed to the account, or move the record to another version.",
     "description": "The version must be a published release the caller can read: a non-reader gets the missing name's 404, an unpublished version `409 version-not-published`, a blocked QuickAgent `410 blocked`. The request carries the acceptances the release needs and is refused with `409 install-consent-required`, naming the missing ones in `missing`, when it lacks any: `capabilities` on a first install and, on an update, when the new version's declared capabilities widened against the accepted snapshot (`widened` lists what did); `unsigned` whenever the release carries no attestation; `unscanned` whenever it was admitted without a scan. A PUT on an existing record is the update, to any published version, an older one included: the version moves and the snapshot follows it. The action is audited as `agent.install`; no download counter moves. A PAT needs `user:profile`, and `agent:read` for a private QuickAgent.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4266,6 +6204,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Set the organization's logo (admin; the subscription must include branding).",
     "description": "Multipart, one part named `file`: PNG or JPEG, at most 256 KB. Anything else is 415 `unsupported-image` — SVG in particular, for which this registry has no sanitiser. Over the cap, over 16 million pixels, or larger re-encoded than a logo may be, is 413 `upload-too-large`. The core decodes it and encodes it again; the pixels are kept, the bytes are not. Replaces any logo the organization had. 403 `feature-not-included` while the subscription does not include branding.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4291,18 +6233,361 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
-    "id": "putUserReportLogo",
+    "id": "putOrgReportDesignCoverImage",
     "method": "PUT",
-    "path": "/user/report-settings/logo",
+    "path": "/orgs/{org}/report-designs/{designId}/cover-image",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Set the cover image of one of the organization's house report designs (admins).",
+    "description": "As `PUT /user/report-designs/{designId}/cover-image`: multipart, one part named `file`, a PNG or a JPEG of at most 2 MB, kept only as the core's own re-encoding of its pixels in the format it came in. Recorded in the organization's audit log (`org.report_design_update`). The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "multipart/form-data"
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The cover image is set."
+      }
+    ]
+  },
+  {
+    "id": "putOrgReportDesignCustomCover",
+    "method": "PUT",
+    "path": "/orgs/{org}/report-designs/{designId}/custom-cover",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Set the custom cover of one of the organization's house report designs (admins).",
+    "description": "As `PUT /user/report-designs/{designId}/custom-cover`: the custom cover whole, its source held to its bounds and never read, each image and the thumbnail encoded again by the core. Recorded in the organization's audit log (`org.report_design_update`). The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "ReportDesignCustomCover",
+        "type": "object",
+        "description": "A design's custom cover: its Typst source (at most 32 KiB of text), up to six images (each a PNG or a JPEG, 2 MB in all as stored; the core encodes each again) and a PNG thumbnail of its last render (at most 300 KB).",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "images"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "jpeg": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2796204
+                },
+                "png": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2796204
+                }
+              }
+            }
+          },
+          "thumbnail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "png"
+            ],
+            "properties": {
+              "png": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 409600
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The custom cover is set."
+      }
+    ]
+  },
+  {
+    "id": "putOrgReportDesignLogo",
+    "method": "PUT",
+    "path": "/orgs/{org}/report-designs/{designId}/logo",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Set the logo of one of the organization's house report designs (admins).",
+    "description": "As `PUT /user/report-designs/{designId}/logo`: multipart, one part named `file`, a PNG or a JPEG of at most 512 KB, kept only as the core's own re-encoding of its pixels. Recorded in the organization's audit log (`org.report_design_update`). The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "multipart/form-data"
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The logo is set."
+      }
+    ]
+  },
+  {
+    "id": "putUserReportDesignCoverImage",
+    "method": "PUT",
+    "path": "/user/report-designs/{designId}/cover-image",
     "tags": [
       "users"
     ],
-    "summary": "Set the logo of the caller's report design.",
-    "description": "Multipart, one part named `file`: PNG or JPEG, at most 512 KB. The core decodes it, scales it down to fit 1024 pixels each way and encodes it again as PNG from the pixels, so nothing of the upload but its pixels is kept; the runner draws it only in the title block, and it never comes from the model or a URL. Anything but a PNG or a JPEG (SVG and GIF included) is 415 `unsupported-image`; over 512 KB, over 16 million pixels, or over 512 KB as a PNG is 413 `upload-too-large`. A logo travels with a design, so with none saved this is 409 `conflict`. Replaces any logo the design had. The answer carries the design with its logo.",
+    "summary": "Set the cover image of one of the caller's report designs.",
+    "description": "Multipart, one part named `file`: PNG or JPEG, at most 2 MB. The core decodes it, scales it down to fit 2048 pixels each way and encodes it again from the pixels in the format it came in (a photograph stays a JPEG), so nothing of the upload but its pixels is kept; the runner draws it across the top of a plate cover and offers it to a custom cover, and it never comes from the model or a URL. Anything but a PNG or a JPEG is 415 `unsupported-image`; over 2 MB, over 16 million pixels, or over 2 MB encoded again is 413 `upload-too-large`. Replaces any cover image the design had. The answer carries the design with its images.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
-    "params": [],
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "multipart/form-data"
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The cover image is set."
+      }
+    ]
+  },
+  {
+    "id": "putUserReportDesignCustomCover",
+    "method": "PUT",
+    "path": "/user/report-designs/{designId}/custom-cover",
+    "tags": [
+      "users"
+    ],
+    "summary": "Set the custom cover of one of the caller's report designs.",
+    "description": "The custom cover whole: its Typst source (at most 32 KiB of text), its images (at most six, each a PNG or a JPEG in base64 that the core decodes, pixel-caps and encodes again in its format, 2 MB in all as stored) and, optionally, a PNG thumbnail of its last render (at most 300 KB). The source is code the runner compiles only under the confinement every export runs in, with the render root as its whole world; it is held to its bounds here, not read. A cover over a bound is 422 (`validation`) naming `customCover.<path>`; an image in no format the core reads is 415 `unsupported-image`. Replaces any custom cover the design had. The design draws it only while its cover style is `custom`. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "ReportDesignCustomCover",
+        "type": "object",
+        "description": "A design's custom cover: its Typst source (at most 32 KiB of text), up to six images (each a PNG or a JPEG, 2 MB in all as stored; the core encodes each again) and a PNG thumbnail of its last render (at most 300 KB).",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "images"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "jpeg": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2796204
+                },
+                "png": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2796204
+                }
+              }
+            }
+          },
+          "thumbnail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "png"
+            ],
+            "properties": {
+              "png": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 409600
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The custom cover is set."
+      }
+    ]
+  },
+  {
+    "id": "putUserReportDesignLogo",
+    "method": "PUT",
+    "path": "/user/report-designs/{designId}/logo",
+    "tags": [
+      "users"
+    ],
+    "summary": "Set the logo of one of the caller's report designs.",
+    "description": "Multipart, one part named `file`: PNG or JPEG, at most 512 KB. The core decodes it, scales it down to fit 1024 pixels each way and encodes it again as PNG from the pixels, so nothing of the upload but its pixels is kept; the runner draws it in the title block, on a cover whose facts include it and in a logoLeft header, and it never comes from the model or a URL. Anything but a PNG or a JPEG (SVG and GIF included) is 415 `unsupported-image`; over 512 KB, over 16 million pixels, or over 512 KB as a PNG is 413 `upload-too-large`. Replaces any logo the design had. The answer carries the design with its images.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
     "body": {
       "required": true,
       "contentType": "multipart/form-data"
@@ -4324,6 +6609,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Put a new version of the caller's voice, to be reviewed before it is live.",
     "description": "The text becomes the pending version, replacing any pending one, and its review is queued; the live version stays live until this one passes. `source` is `edit` for text saved on the web and `upload` for a voice sent from a client. A deployment whose extension charges for the review may refuse the call in its own status and words (a balance, say) before anything is stored.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -4372,11 +6661,13 @@ export const ACTIONS: readonly Action[] = [
     "method": "POST",
     "path": "/orgs/{org}/reinstate",
     "tags": [
-      "orgs"
+      "platform"
     ],
     "summary": "Reinstate a suspended organization, or cancel a decommission hold before its erasure runs (platform staff). An organization already erased cannot come back (409).",
     "public": false,
-    "sessionOnly": false,
+    "caller": "staff",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -4405,6 +6696,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove a team grant (maintain).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4452,6 +6747,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove a user grant (maintain).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4499,6 +6798,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove a member (admin), or leave: any active member may remove themselves, since a person belongs to one organization at a time and must be able to leave it. Removing a pending member is how an admin declines them; the last admin cannot be removed or leave (409 last-admin) — only a decommission removes them.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4537,6 +6840,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove an SSH public key (session-only).",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [
@@ -4566,6 +6871,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove a member from a team (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4609,10 +6918,12 @@ export const ACTIONS: readonly Action[] = [
     "method": "POST",
     "path": "/agents/{ns}/{name}/abuse-reports",
     "tags": [
-      "platform"
+      "agents"
     ],
     "summary": "Report malicious or abusive content (authed, rate-limited).",
     "public": false,
+    "caller": "person",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4684,6 +6995,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Ask the administrators of the organization that holds the caller's email domain to add them (session only). Mails the admins, once a day per person (429 rate-limited afterwards), audited as `org.access_request`. 404 when no organization holds the domain; 409 when the caller is already a member there.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -4703,6 +7016,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Resolve ns/name@range to a concrete version.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4745,6 +7062,11 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Restore a retired agent (the namespace's administrators).",
     "description": "Returns a retired agent to the visibility it had. A token needs `agent:manage` or `org:admin`. Back to public it meets the rules of any agent becoming public (`409 agent-unscanned`, also when pipeline: skip was set while it was retired); back to private it takes a place under the private-agent cap again (`422 private-agent-cap`). `409 agent-not-retired` when it is not retired.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:manage",
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4784,6 +7106,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Put the previous version back.",
     "description": "A previous version reviewed under the question set in use now trades places with the live one at once (200). One reviewed under another set becomes the pending version, source `restore`, and is reviewed like any other (202); a deployment that charges for a review may refuse that call first.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -4812,6 +7138,11 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Retire an agent (the namespace's administrators).",
     "description": "Makes the agent private and labels it retired, keeping the visibility it had for Restore. A token needs `agent:manage` or `org:admin`. A retired agent takes no submission (`409 agent-retired`), is in no public listing, and holds no place under the private-agent cap. Its versions are untouched. Retiring a retired agent changes nothing.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:manage",
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4850,6 +7181,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Revoke an open invitation (admin); its seat is released.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -4889,6 +7224,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Revoke every session except the calling one (\"sign out everywhere else\").",
     "description": "The calling session survives, so the caller is not logged out of the browser they are using. Session-only: a PAT cannot revoke sessions (403), for the same reason it cannot list them.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -4907,7 +7244,10 @@ export const ACTIONS: readonly Action[] = [
       "users"
     ],
     "summary": "Revoke a PAT immediately.",
+    "description": "Session-only, except that a PAT may revoke itself, whatever its scopes, `credits:session` included.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [
@@ -4938,6 +7278,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Revoke one of the caller's own sessions.",
     "description": "Own sessions only. An id that is not one of the caller's live sessions answers 404 whether it does not exist or belongs to somebody else. The two are deliberately indistinguishable. Session-only: a PAT cannot revoke sessions (403).",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [
@@ -4966,9 +7308,11 @@ export const ACTIONS: readonly Action[] = [
       "model-input"
     ],
     "summary": "AI Review of text a model is about to read.",
-    "description": "Scans pushed text as model input: the deployment's judge is asked the model-input question set (injection, exfiltration, user deception, obfuscation), in 8 KiB chunks asked in parallel, and answers per chunk with scores. The text's score is the highest over its chunks and questions; 2 or more (the gate's medium) is `withheld`, and a chunk the judge could not answer (an error, a timeout, an answer out of shape) makes the text `not_scanned`, which a caller treats as withheld. Nothing of the text is kept or logged. `usage` counts the judge's requests and tokens for the record; it is never a price (AI Review is charged per operation, not per scan). Open to platform staff by session, and to a hosted job's credential in `X-Agentry-Job-Token` where an extension admits it; a token is refused whatever its scopes. 503 `model-input-unavailable` when the deployment's judge is not TypeSafe's Jev.",
+    "description": "Scans pushed text as model input: AI Review is asked the model-input question set (injection, exfiltration, user deception, obfuscation), in 8 KiB chunks asked in parallel, and answers per chunk with scores. The text's score is the highest over its chunks and questions; 2 or more (the gate's medium) is `withheld`, and a chunk AI Review could not answer (an error, a timeout, an answer out of shape) makes the text `not_scanned`, which a caller treats as withheld. Nothing of the text is kept or logged. `usage` counts AI Review's requests and tokens for the record; it is never a price (AI Review is charged per operation, not per scan). Open to platform staff by session, and to a hosted job's credential in `X-Agentry-Job-Token` where an extension admits it; a token is refused whatever its scopes. 503 `model-input-unavailable` when the deployment has no AI Review model that answers this question set.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "job",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [],
     "body": {
@@ -4986,7 +7330,7 @@ export const ACTIONS: readonly Action[] = [
           "source": {
             "title": "ModelInputSource",
             "type": "string",
-            "description": "What the text is: a person's description, one web search result, a web page's text, an answer from the registry's public API, or a hosted run's input file as decoded text. It rides beside the text in the judge's state; nothing of the text reaches a question.",
+            "description": "What the text is: a person's description, one web search result, a web page's text, an answer from the registry's public API, or a hosted run's input file as decoded text. It rides beside the text in the model's input; nothing of the text reaches a question.",
             "enum": [
               "description",
               "search_result",
@@ -4998,6 +7342,12 @@ export const ACTIONS: readonly Action[] = [
           "text": {
             "type": "string",
             "description": "The text as the model would read it, at most 65,536 bytes of UTF-8 (eight chunks); a longer text is sent in parts."
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "description": "Which part of one longer text this is, from 1. A text sent in parts is one operation: its first part is admitted as a new text, and each later part (2 and up) as a part of the text before it, within the caller's bound on parts. Absent means 1."
           }
         }
       }
@@ -5018,6 +7368,8 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Full-text search over public agents with facets.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5050,7 +7402,7 @@ export const ACTIONS: readonly Action[] = [
         "name": "capability",
         "in": "query",
         "required": false,
-        "description": "Capability the latest published version actually asks for, e.g. `network`, `filesystem`, `exec`, `secrets`, `dataAccess`, or `targetHosts` (a machine the person names when the run starts), or `browser` (a headless browser for the sites the person names). A capability declared as `none`, null, or empty does not match: `network: {egress: none}` is not a network agent.",
+        "description": "Capability the latest published version actually asks for, e.g. `network`, `filesystem`, `exec`, `secrets`, `dataAccess`, or `targetHosts` (a machine the person names when the run starts), or `browser` (a headless browser for the sites the person names), or `desktop` (applications on the person's own computer, through Agentry Desktop), or `skills` (skills the release ships for the agent to follow). A capability declared as `none`, null, or empty does not match: `network: {egress: none}` is not a network agent.",
         "schema": {
           "type": "string",
           "maxLength": 64
@@ -5124,9 +7476,11 @@ export const ACTIONS: readonly Action[] = [
       "model-input"
     ],
     "summary": "Web search through the deployment's provider, every result scanned.",
-    "description": "Searches the web through the deployment's search provider with the registry's own key, then scans each result (its title, address and snippet) as model input, as `POST /model-input/scan` does. Only scanned results come back: a `withheld` or `not_scanned` result carries its origin (scheme and host), verdict and scores, never its title, its snippet or the rest of its address. The query goes to the search provider and is neither kept nor logged. Callers as for `POST /model-input/scan`. 503 `web-search-unavailable` when no provider is configured, 503 `model-input-unavailable` when there is no judge to scan the results, 502 `web-search-failed` when the provider did not answer.",
+    "description": "Searches the web through the deployment's search provider with the registry's own key, then scans each result (its title, address and snippet) as model input, as `POST /model-input/scan` does. Only scanned results come back: a `withheld` or `not_scanned` result carries its origin (scheme and host), verdict and scores, never its title, its snippet or the rest of its address. The query goes to the search provider and is neither kept nor logged. Callers as for `POST /model-input/scan`. 503 `web-search-unavailable` when no provider is configured, 503 `model-input-unavailable` when there is no AI Review model to scan the results, 502 `web-search-failed` when the provider did not answer.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "job",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [],
     "body": {
@@ -5172,6 +7526,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Send the caller a new activation link.",
     "description": "Mails a new link that confirms the account's address and so activates it. An unactivated account (an address not yet confirmed) can read but not write; this is one of the few writes it may make. At most one mail per account every five minutes, counted from the last one sent, the one sent at the first sign-in included: sooner is a 429 with `Retry-After` and `resendAfter`. A link works once and for 24 hours, and an earlier unexpired link keeps working. An account whose address is already confirmed, or that has no address a link can reach, is a 409.",
     "public": false,
+    "caller": "session",
+    "scopes": [],
     "sessionOnly": true,
     "deprecated": false,
     "params": [],
@@ -5191,6 +7547,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Grant an org team a per-agent role (maintain; org agents only).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5261,6 +7621,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Grant a user a per-agent role (maintain).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5332,6 +7696,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Confirm or dismiss a finding (not on the caller's own version, unless platform staff).",
     "description": "An author cannot set a verdict on a finding of their own version (403), whatever their organization role, as with a review decision. Platform staff may, their own versions included; the verdict's audit event then carries `self_decision: true`.",
     "public": false,
+    "caller": "reviewer",
+    "scopes": [
+      "review:act"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5386,6 +7754,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Change a member's role (admin). This route does not add members: an organization is joined by accepting an invitation, or by an admin approving someone the IdP provisioned, and a PUT for a handle that holds no membership answers 422 naming those doors.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5447,7 +7819,9 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Set the org policy overlay (admin; tighten-only).",
     "public": false,
-    "sessionOnly": false,
+    "caller": "session",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -5476,6 +7850,47 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "setUserReportDesignDefault",
+    "method": "PUT",
+    "path": "/user/report-designs/default",
+    "tags": [
+      "users"
+    ],
+    "summary": "Set which of the caller's designs their runs take by default.",
+    "description": "An id of one of the caller's designs makes it the default; another account's id, or none the caller has, is 404. No id, or null, makes no design the default, so a run falls to the client's own choice. The answer is the library as it now is.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "ReportDesignDefault",
+        "type": "object",
+        "description": "Which design is the default: an id of the caller's, or none.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The design to make the default; absent or null for none.",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The library."
+      }
+    ]
+  },
+  {
     "id": "socialOidcCallback",
     "method": "GET",
     "path": "/auth/oidc/{provider}/callback",
@@ -5485,6 +7900,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Sign-in redirect URI: establish a session.",
     "description": "Exchanges the code, verifies the identity, then links or JIT-creates an individual account (`identities.provider_kind='social'`). Auto-linking to an existing account happens only when the provider asserts a verified email that matches a verified account email; otherwise the response is 409 and the accounts must be linked explicitly. A login begun with `next` (browser mode) answers 303 to that in-app path once the session cookie is set, or to `/login?error=…` on failure; the JSON result is the API mode, used when `next` was absent.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5543,6 +7960,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Begin sign-in with the deployment's OpenID provider.",
     "description": "Individual-account sign-in through the OpenID provider the server is configured with (`auth.oidc`: discovery, issuer pinning, PKCE and a verified ID token). A provider id the server does not serve answers 404. This is individual sign-in and never grants org membership.",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5585,6 +8004,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Star an agent (idempotent).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5624,6 +8047,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Server-sent events for a version's pipeline progress.",
     "description": "Streams `event: status` messages (JSON: status, statusReason, the scan stages completed so far, done) whenever something changes, about once a second while a scan runs, and closes after the terminal state — published, rejected, needs_review, quarantined — or after five minutes, whichever comes first. Same visibility rules as the version itself. Clients that cannot consume SSE poll the version resource instead.",
     "public": true,
+    "caller": "public",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5670,8 +8097,12 @@ export const ACTIONS: readonly Action[] = [
       "versions"
     ],
     "summary": "Submit a version for publication.",
-    "description": "Two sources: JSON {tag} submits an existing repo tag (git-tag source); multipart/form-data with an `archive` part (tar.zst) submits a client-built package (cli-upload source; the server re-validates, re-packs deterministically, and compares digests: client packing is never trusted). A package that ships knowledge packs (the manifest's `knowledge.ships`) makes their contents readable by everyone who can download the release, so the upload must confirm it: the `knowledgeShipping` part, one entry for each pack shipped. Without it the upload is refused `422 knowledge-shipping-unacknowledged`, naming the packs. An entry may claim where the pack was laid down from (`origin`); a claim that is not true is refused `422 knowledge-shipping-invalid`, naming the pack. A tag submission (JSON {tag}) and a tag push carry no confirmation, and the version's record says it was published that way. A deployment with an admission extension (the hosted product's subscription tiers) may refuse a submission after every core check has passed and before anything is stored: `402` with the problem type `credits-exhausted` carries `balance`, `resetsAt` and `account` — the handle whose balance is short, which is the submitter's own or, for a member of a paid organization, the organization's — at the top level of the problem body. `402 subscription-inactive` refuses one whose payer is an organization that is awaiting payment or has lapsed, and carries `account` the same way. `503 admission-unavailable` means the check could not be reached and nothing was recorded. A core registry never answers any of them. The gate's verdict never depends on admission.",
+    "description": "Two sources: JSON {tag} submits an existing repo tag (git-tag source); multipart/form-data with an `archive` part (tar.zst) submits a client-built package (cli-upload source; the server re-validates, re-packs deterministically, and compares digests: the client's packing decides nothing). A package that ships knowledge packs (the manifest's `knowledge.ships`) makes their contents readable by everyone who can download the release, so the upload must confirm it: the `knowledgeShipping` part, one entry for each pack shipped. Without it the upload is refused `422 knowledge-shipping-unacknowledged`, naming the packs. An entry may claim where the pack was laid down from (`origin`); a claim that is not true is refused `422 knowledge-shipping-invalid`, naming the pack. A tag submission (JSON {tag}) and a tag push carry no confirmation, and the version's record says it was published that way. A deployment with an admission extension (the hosted product's subscription tiers) may refuse a submission after every core check has passed and before anything is stored: `402` with the problem type `credits-exhausted` carries `balance`, `resetsAt` and `account` — the handle whose balance is short, which is the submitter's own or, for a member of a paid organization, the organization's — at the top level of the problem body. `402 subscription-inactive` refuses one whose payer is an organization that is awaiting payment or has lapsed, and carries `account` the same way. `503 admission-unavailable` means the check could not be reached and nothing was recorded. A core registry never answers any of them. The gate's verdict never depends on admission.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:publish"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5720,6 +8151,10 @@ export const ACTIONS: readonly Action[] = [
         "description": "Refused by the deployment's admission extension (problem type `credits-exhausted` with `balance`, `resetsAt` and `account`, or `subscription-inactive` with `account`); nothing was stored. Never answered by a core registry."
       },
       {
+        "code": "409",
+        "description": "`tag-submission-unavailable`: this server cannot build a package from a git tag (JSON `{tag}`). Push the tag to the QuickAgent's git remote, or upload the package."
+      },
+      {
         "code": "422",
         "description": "The package or its confirmation was refused. Among the problem types, `knowledge-shipping-unacknowledged` (a package that ships packs with no confirmation, or one that leaves a pack out; `packs` names them at the top level of the problem) and `knowledge-shipping-invalid` (an entry names a pack the release does not ship, or claims an origin that is not true; `packs` names it)."
       },
@@ -5734,11 +8169,13 @@ export const ACTIONS: readonly Action[] = [
     "method": "POST",
     "path": "/orgs/{org}/suspend",
     "tags": [
-      "orgs"
+      "platform"
     ],
     "summary": "Suspend the organization (platform staff). It and everything under it answer 404 to everyone, over the API and over git, until it is reinstated. Nothing is deleted.",
     "public": false,
-    "sessionOnly": false,
+    "caller": "staff",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -5784,7 +8221,9 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Record a triage outcome for an abuse report (platform staff).",
     "public": false,
-    "sessionOnly": false,
+    "caller": "staff",
+    "scopes": [],
+    "sessionOnly": true,
     "deprecated": false,
     "params": [
       {
@@ -5838,6 +8277,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Remove a star (idempotent).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5877,6 +8320,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Unwrap a data key wrapped for the caller; refused for anyone else's.",
     "description": "Answers the data key over TLS, never what wraps it. A wrapped key that does not open for the caller — wrapped for someone else, under a key since destroyed, or altered — is 404 `knowledge-key-not-found`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -5923,6 +8370,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Unwrap a data key wrapped for the organization, for any active member; refused once they are not one.",
     "description": "The one door to a shared pack's words on a member's machine: the client keeps the answer in memory and asks again next time, so a member who is removed keeps sealed bytes they can no longer open. A wrapped key that does not open for the organization is 404 `knowledge-key-not-found`.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:read"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -5978,6 +8429,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Update agent settings (maintain).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6011,7 +8466,7 @@ export const ACTIONS: readonly Action[] = [
             "maxLength": 140
           },
           "visibility": {
-            "description": "The namespace's administrators only. A token needs `org:admin`, or `agent:manage` when the body sets visibility and nothing else. `public` is refused on a retired agent (`409 agent-retired`): Restore is how a retired agent comes back. It is refused on a fork for good (`409 fork-stays-private`). Making a QuickAgent public while one of its versions, other than a yanked or rejected one, ships a knowledge pack needs `acknowledgeShippedKnowledge: true`, or the answer is `409 shipped-knowledge-unacknowledged`, which names the packs and the versions that ship them.",
+            "description": "The namespace's administrators only. A token needs `org:admin`, or `agent:manage` when the body sets visibility and nothing else. `public` is refused on a retired agent (`409 agent-retired`): Restore is how a retired agent comes back. It is refused on a fork for good (`409 fork-stays-private`). Making a QuickAgent public while one of its versions, other than a yanked, rejected or withdrawn one, ships a knowledge pack needs `acknowledgeShippedKnowledge: true`, or the answer is `409 shipped-knowledge-unacknowledged`, which names the packs and the versions that ship them.",
             "type": "string",
             "enum": [
               "public",
@@ -6074,6 +8529,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Update profile fields.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -6110,6 +8569,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Update org settings (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6157,6 +8620,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Mark a shared pack exportable by the organization's members, or not (admins).",
     "description": "Recorded in the organization's audit log (`org.knowledge_update`, with `exportable`).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6203,6 +8670,524 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "updateOrgReportDesign",
+    "method": "PUT",
+    "path": "/orgs/{org}/report-designs/{designId}",
+    "tags": [
+      "orgs"
+    ],
+    "summary": "Replace one of the organization's house report designs (admins).",
+    "description": "A full replace of the document, validated as a create is, the field named `design.<path>` on a refusal, and the stored design standing. A name another of the organization's designs holds is 409 `conflict`. The images stay as they are unless the document carries them, as for a person's own design. An admin's change reaches a member's next run. Recorded in the organization's audit log (`org.report_design_update`).",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "org",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
+        "schema": {
+          "title": "ReportDesignInclude",
+          "type": "string",
+          "description": "What a report design answer carries beyond the document.",
+          "enum": [
+            "assets"
+          ]
+        }
+      }
+    ],
+    "body": {
+      "required": true,
+      "contentType": "application/json",
+      "schema": {
+        "title": "ReportDesignUpdate",
+        "type": "object",
+        "required": [
+          "design"
+        ],
+        "properties": {
+          "design": {
+            "title": "ReportDesign",
+            "type": "object",
+            "description": "A report design, the theme document version 3: a whole brand. Defined by the core's pkg/reportdesign, whose JSON Schema this mirrors (a core test holds them equal). Beyond what the schema says: the accent must reach 4.5:1 contrast on white where it carries text (titleBlock `band`, headings `smallcaps` or `numbered`, or a cover that is drawn in the `band`, `largeType` or `plate` style, or `split` with no secondary) and 3:1 otherwise; the secondary 4.5:1 where a drawn `split` cover puts the brand on it and 3:1 otherwise; every text (`name`, the brand's lines, each header and footer slot) is one line with no control, line-break, bidirectional formatting or other invisible format characters; `brand.website` is a host name or an https address, drawn as text; a cover fact is named once; the custom cover's source is at most 32 KiB of text, its images at most six and 2 MB in all as stored, its thumbnail a PNG of at most 300 KB; each image's base64 holds a PNG or a JPEG within its bounds. Each colour's tint is derived: 12% of it over white. The ten built-in themes are each a value of it. `logo`, `coverImage` and `customCover` are optional, not counted in the 24 KB, answered only on `include=assets`, and null reads as none.",
+            "additionalProperties": false,
+            "required": [
+              "agentryTheme",
+              "name",
+              "basedOn",
+              "version",
+              "paper",
+              "fonts",
+              "accent",
+              "secondary",
+              "titleBlock",
+              "headings",
+              "headingScale",
+              "margins",
+              "tables",
+              "quotes",
+              "brand",
+              "header",
+              "footer",
+              "cover"
+            ],
+            "properties": {
+              "agentryTheme": {
+                "type": "integer",
+                "description": "The document version, always 3.",
+                "enum": [
+                  3
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "The design's label, a built-in's own name or the person's.",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "basedOn": {
+                "type": "string",
+                "description": "The built-in theme the design started from.",
+                "enum": [
+                  "plain",
+                  "classic",
+                  "modern",
+                  "editorial",
+                  "technical",
+                  "boardroom",
+                  "studio",
+                  "field",
+                  "civic",
+                  "lumen"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "description": "The design's revision.",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "paper": {
+                "type": "string",
+                "description": "A4, or US Letter.",
+                "enum": [
+                  "a4",
+                  "letter"
+                ]
+              },
+              "fonts": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "headings",
+                  "body",
+                  "code"
+                ],
+                "properties": {
+                  "headings": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Montserrat",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro",
+                      "Playfair Display",
+                      "Fraunces",
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "enum": [
+                      "Inter",
+                      "IBM Plex Sans",
+                      "Source Sans 3",
+                      "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
+                      "Source Serif 4",
+                      "Lora",
+                      "Merriweather",
+                      "IBM Plex Serif",
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "IBM Plex Mono",
+                      "JetBrains Mono",
+                      "Source Code Pro",
+                      "Fira Code"
+                    ]
+                  }
+                }
+              },
+              "accent": {
+                "type": "string",
+                "description": "The first colour, lower-case hex.",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              "secondary": {
+                "type": "string",
+                "description": "The second colour, lower-case hex, or empty for none.",
+                "pattern": "^(#[0-9a-f]{6})?$"
+              },
+              "titleBlock": {
+                "type": "string",
+                "enum": [
+                  "band",
+                  "bar",
+                  "ruled",
+                  "none"
+                ]
+              },
+              "headings": {
+                "type": "string",
+                "enum": [
+                  "rule",
+                  "bar",
+                  "smallcaps",
+                  "numbered",
+                  "plain"
+                ]
+              },
+              "headingScale": {
+                "type": "string",
+                "description": "How much larger than the body each heading level is set.",
+                "enum": [
+                  "compact",
+                  "regular",
+                  "generous"
+                ]
+              },
+              "margins": {
+                "type": "string",
+                "description": "The page's margins.",
+                "enum": [
+                  "narrow",
+                  "regular",
+                  "wide"
+                ]
+              },
+              "tables": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tinted",
+                  "banded"
+                ],
+                "properties": {
+                  "tinted": {
+                    "type": "boolean"
+                  },
+                  "banded": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "quotes": {
+                "type": "string",
+                "enum": [
+                  "callout",
+                  "plain"
+                ]
+              },
+              "brand": {
+                "type": "object",
+                "description": "Who the report is from; every line optional and drawn as text where a header, a footer or a cover asks for it.",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "strapline",
+                  "contact",
+                  "website",
+                  "confidentiality"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The {brand} token.",
+                    "maxLength": 60
+                  },
+                  "strapline": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "contact": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "A host name or an https address, drawn as text, never a link.",
+                    "maxLength": 120
+                  },
+                  "confidentiality": {
+                    "type": "string",
+                    "description": "The {confidentiality} token.",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "header": {
+                "type": "object",
+                "description": "The running header: from page 2 on a report, every page of a memo, never on a letter.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "slots"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "rule",
+                      "brandLine",
+                      "titleAndPage",
+                      "logoLeft"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "Left, centre and right: literal text and tokens from the closed set {title}, {author}, {date}, {page}, {pages}, {brand}, {section}, {confidentiality}, which the template substitutes before it sets the text; anything else between braces is literal.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "footer": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pageNumbers",
+                  "slots"
+                ],
+                "properties": {
+                  "pageNumbers": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "n",
+                      "nOfN"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "As the header's.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "cover": {
+                "type": "object",
+                "description": "The cover page.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "shows",
+                  "when"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "description": "A built-in layout, or custom for the design's custom cover, which falls back to band when it cannot be drawn.",
+                    "enum": [
+                      "band",
+                      "split",
+                      "geometric",
+                      "largeType",
+                      "framed",
+                      "plate",
+                      "custom"
+                    ]
+                  },
+                  "shows": {
+                    "type": "array",
+                    "description": "The facts the cover carries, each once.",
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "title",
+                        "subtitle",
+                        "author",
+                        "date",
+                        "brand",
+                        "logo",
+                        "confidentiality"
+                      ]
+                    }
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "long draws the cover for a titled report past the template's length threshold, always for every titled report, never for none.",
+                    "enum": [
+                      "long",
+                      "always",
+                      "never"
+                    ]
+                  }
+                }
+              },
+              "logo": {
+                "type": "object",
+                "description": "The person's logo, a PNG the core encoded from their upload, at most 512 KB and 1024 pixels each way; absent for none.",
+                "additionalProperties": false,
+                "required": [
+                  "png"
+                ],
+                "properties": {
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 699052
+                  }
+                }
+              },
+              "coverImage": {
+                "type": "object",
+                "description": "The design's cover image, drawn by the plate style and offered to a custom cover: a PNG or a JPEG the core encoded from the upload, at most 2 MB and 2048 pixels each way, under the key that names its format.",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "jpeg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  },
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  }
+                }
+              },
+              "customCover": {
+                "type": "object",
+                "description": "The design's custom cover, drawn when the cover style is custom: its Typst source, the images it may draw (each a PNG or a JPEG the core encoded, named by the renderer in this order) and a PNG thumbnail of its last render.",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "images"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "maxProperties": 1,
+                      "additionalProperties": false,
+                      "properties": {
+                        "jpeg": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        },
+                        "png": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        }
+                      }
+                    }
+                  },
+                  "thumbnail": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "png"
+                    ],
+                    "properties": {
+                      "png": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 409600
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "200",
+        "description": "The design, as stored."
+      }
+    ]
+  },
+  {
     "id": "updateUserNotificationSettings",
     "method": "PUT",
     "path": "/user/notifications",
@@ -6210,7 +9195,12 @@ export const ACTIONS: readonly Action[] = [
       "users"
     ],
     "summary": "Replace the caller's notification settings.",
+    "description": "Every required switch is sent, on or off. A write that leaves one out answers 422 naming it and changes nothing. An optional switch that is left out keeps its stored value.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -6289,7 +9279,7 @@ export const ACTIONS: readonly Action[] = [
             "properties": {
               "dependencyAlerts": {
                 "type": "boolean",
-                "description": "Show the dependency-alert banner on every page while an alert is open (the dashboard lists alerts regardless)."
+                "description": "Whether a client shows open dependency alerts as a banner on its pages. `GET /user/dependency-alerts` lists them whatever this says."
               }
             }
           }
@@ -6304,32 +9294,43 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
-    "id": "updateUserReportSettings",
+    "id": "updateUserReportDesign",
     "method": "PUT",
-    "path": "/user/report-settings",
+    "path": "/user/report-designs/{designId}",
     "tags": [
       "users"
     ],
-    "summary": "Replace the caller's report settings.",
-    "description": "A full replace: a body with no `design` clears the choice. The design is validated by the core's pkg/reportdesign before it is stored: a document that breaks a rule (an unknown key, a name off a closed list, a font in a role it cannot take, a colour that is not `#rrggbb` or whose contrast on white is too low, a text that is not one line, over 16 KB) is refused 422 (`validation`), the field named `design.<path>`. The answer carries the design in its canonical form. A design that carries a `logo` replaces the stored logo with the core's own re-encoding of it; one that carries none leaves a stored logo as it is (remove it with DELETE /user/report-settings/logo), so a client that does not know logos never drops one by saving. A body with no design clears the logo too.",
+    "summary": "Replace one of the caller's report designs.",
+    "description": "A full replace of the document, validated as a create is, the field named `design.<path>` on a refusal, and the stored design standing. The images stay as they are unless the document carries them: a `logo`, `coverImage` or `customCover` in the document replaces the stored one with the core's own re-encoding of it, and a document without them leaves them, so a client that does not know an image never drops one by saving (remove one with its DELETE route). Whether the design is the default is not changed here.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "user:profile"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
       {
+        "name": "designId",
+        "in": "path",
+        "required": true,
+        "description": "The design's id, one of the caller's.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
         "name": "include",
         "in": "query",
         "required": false,
-        "description": "`logo` answers the design with its logo, if the person has one. Without it the design comes without a `logo` key, so a client built before logos still reads it.",
+        "description": "`assets` answers the design with its images (`logo`, `coverImage`, `customCover`), if it has them. Without it the document comes without those keys, so a client that does not draw them reads it whole and small.",
         "schema": {
-          "title": "ReportSettingsInclude",
+          "title": "ReportDesignInclude",
           "type": "string",
-          "description": "What a report settings answer carries beyond the design.",
+          "description": "What a report design answer carries beyond the document.",
           "enum": [
-            "logo"
-          ],
-          "x-enum-varnames": [
-            "ReportSettingsIncludeLogo"
+            "assets"
           ]
         }
       }
@@ -6338,14 +9339,16 @@ export const ACTIONS: readonly Action[] = [
       "required": true,
       "contentType": "application/json",
       "schema": {
-        "title": "ReportSettings",
+        "title": "ReportDesignUpdate",
         "type": "object",
-        "description": "The caller's report settings, a profile setting. No `design` means the person never chose one.",
+        "required": [
+          "design"
+        ],
         "properties": {
           "design": {
             "title": "ReportDesign",
             "type": "object",
-            "description": "A report design, the theme document version 2. Defined by the core's pkg/reportdesign, whose JSON Schema this mirrors (a core test holds them equal). Beyond what the schema says, the accent must reach 4.5:1 contrast on white when it touches text (titleBlock `band`, headings `smallcaps` or `numbered`) and 3:1 otherwise, and `name` and `footer.text` are one line with no control, line-break, bidirectional formatting or other invisible format characters. The tint is derived: 12% of the accent over white. The five built-in themes are each a value of it. `logo` is optional and not counted in the 16 KB; `\"logo\": null` is read as no logo.",
+            "description": "A report design, the theme document version 3: a whole brand. Defined by the core's pkg/reportdesign, whose JSON Schema this mirrors (a core test holds them equal). Beyond what the schema says: the accent must reach 4.5:1 contrast on white where it carries text (titleBlock `band`, headings `smallcaps` or `numbered`, or a cover that is drawn in the `band`, `largeType` or `plate` style, or `split` with no secondary) and 3:1 otherwise; the secondary 4.5:1 where a drawn `split` cover puts the brand on it and 3:1 otherwise; every text (`name`, the brand's lines, each header and footer slot) is one line with no control, line-break, bidirectional formatting or other invisible format characters; `brand.website` is a host name or an https address, drawn as text; a cover fact is named once; the custom cover's source is at most 32 KiB of text, its images at most six and 2 MB in all as stored, its thumbnail a PNG of at most 300 KB; each image's base64 holds a PNG or a JPEG within its bounds. Each colour's tint is derived: 12% of it over white. The ten built-in themes are each a value of it. `logo`, `coverImage` and `customCover` are optional, not counted in the 24 KB, answered only on `include=assets`, and null reads as none.",
             "additionalProperties": false,
             "required": [
               "agentryTheme",
@@ -6355,21 +9358,24 @@ export const ACTIONS: readonly Action[] = [
               "paper",
               "fonts",
               "accent",
+              "secondary",
               "titleBlock",
               "headings",
+              "headingScale",
+              "margins",
               "tables",
               "quotes",
-              "footer"
+              "brand",
+              "header",
+              "footer",
+              "cover"
             ],
             "properties": {
               "agentryTheme": {
                 "type": "integer",
-                "description": "The document version, always 2.",
+                "description": "The document version, always 3.",
                 "enum": [
-                  2
-                ],
-                "x-enum-varnames": [
-                  "ReportDesignVersion2"
+                  3
                 ]
               },
               "name": {
@@ -6386,7 +9392,12 @@ export const ACTIONS: readonly Action[] = [
                   "classic",
                   "modern",
                   "editorial",
-                  "technical"
+                  "technical",
+                  "boardroom",
+                  "studio",
+                  "field",
+                  "civic",
+                  "lumen"
                 ]
               },
               "version": {
@@ -6419,16 +9430,24 @@ export const ACTIONS: readonly Action[] = [
                       "IBM Plex Sans",
                       "Source Sans 3",
                       "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
                       "Montserrat",
                       "Source Serif 4",
                       "Lora",
                       "Merriweather",
                       "IBM Plex Serif",
                       "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro",
                       "Playfair Display",
+                      "Fraunces",
                       "IBM Plex Mono",
                       "JetBrains Mono",
-                      "Source Code Pro"
+                      "Source Code Pro",
+                      "Fira Code"
                     ]
                   },
                   "body": {
@@ -6438,11 +9457,17 @@ export const ACTIONS: readonly Action[] = [
                       "IBM Plex Sans",
                       "Source Sans 3",
                       "Work Sans",
+                      "DM Sans",
+                      "Nunito Sans",
+                      "Raleway",
+                      "Space Grotesk",
                       "Source Serif 4",
                       "Lora",
                       "Merriweather",
                       "IBM Plex Serif",
-                      "EB Garamond"
+                      "EB Garamond",
+                      "Libre Baskerville",
+                      "Crimson Pro"
                     ]
                   },
                   "code": {
@@ -6450,15 +9475,21 @@ export const ACTIONS: readonly Action[] = [
                     "enum": [
                       "IBM Plex Mono",
                       "JetBrains Mono",
-                      "Source Code Pro"
+                      "Source Code Pro",
+                      "Fira Code"
                     ]
                   }
                 }
               },
               "accent": {
                 "type": "string",
-                "description": "The one colour, lower-case hex.",
+                "description": "The first colour, lower-case hex.",
                 "pattern": "^#[0-9a-f]{6}$"
+              },
+              "secondary": {
+                "type": "string",
+                "description": "The second colour, lower-case hex, or empty for none.",
+                "pattern": "^(#[0-9a-f]{6})?$"
               },
               "titleBlock": {
                 "type": "string",
@@ -6477,6 +9508,24 @@ export const ACTIONS: readonly Action[] = [
                   "smallcaps",
                   "numbered",
                   "plain"
+                ]
+              },
+              "headingScale": {
+                "type": "string",
+                "description": "How much larger than the body each heading level is set.",
+                "enum": [
+                  "compact",
+                  "regular",
+                  "generous"
+                ]
+              },
+              "margins": {
+                "type": "string",
+                "description": "The page's margins.",
+                "enum": [
+                  "narrow",
+                  "regular",
+                  "wide"
                 ]
               },
               "tables": {
@@ -6502,12 +9551,85 @@ export const ACTIONS: readonly Action[] = [
                   "plain"
                 ]
               },
+              "brand": {
+                "type": "object",
+                "description": "Who the report is from; every line optional and drawn as text where a header, a footer or a cover asks for it.",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "strapline",
+                  "contact",
+                  "website",
+                  "confidentiality"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The {brand} token.",
+                    "maxLength": 60
+                  },
+                  "strapline": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "contact": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "A host name or an https address, drawn as text, never a link.",
+                    "maxLength": 120
+                  },
+                  "confidentiality": {
+                    "type": "string",
+                    "description": "The {confidentiality} token.",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "header": {
+                "type": "object",
+                "description": "The running header: from page 2 on a report, every page of a memo, never on a letter.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "slots"
+                ],
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "rule",
+                      "brandLine",
+                      "titleAndPage",
+                      "logoLeft"
+                    ]
+                  },
+                  "slots": {
+                    "type": "array",
+                    "description": "Left, centre and right: literal text and tokens from the closed set {title}, {author}, {date}, {page}, {pages}, {brand}, {section}, {confidentiality}, which the template substitutes before it sets the text; anything else between braces is literal.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
               "footer": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
                   "pageNumbers",
-                  "text"
+                  "slots"
                 ],
                 "properties": {
                   "pageNumbers": {
@@ -6518,16 +9640,73 @@ export const ACTIONS: readonly Action[] = [
                       "nOfN"
                     ]
                   },
-                  "text": {
+                  "slots": {
+                    "type": "array",
+                    "description": "As the header's.",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              },
+              "cover": {
+                "type": "object",
+                "description": "The cover page.",
+                "additionalProperties": false,
+                "required": [
+                  "style",
+                  "shows",
+                  "when"
+                ],
+                "properties": {
+                  "style": {
                     "type": "string",
-                    "description": "One line, set as text, never evaluated; empty for none.",
-                    "maxLength": 120
+                    "description": "A built-in layout, or custom for the design's custom cover, which falls back to band when it cannot be drawn.",
+                    "enum": [
+                      "band",
+                      "split",
+                      "geometric",
+                      "largeType",
+                      "framed",
+                      "plate",
+                      "custom"
+                    ]
+                  },
+                  "shows": {
+                    "type": "array",
+                    "description": "The facts the cover carries, each once.",
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "title",
+                        "subtitle",
+                        "author",
+                        "date",
+                        "brand",
+                        "logo",
+                        "confidentiality"
+                      ]
+                    }
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "long draws the cover for a titled report past the template's length threshold, always for every titled report, never for none.",
+                    "enum": [
+                      "long",
+                      "always",
+                      "never"
+                    ]
                   }
                 }
               },
               "logo": {
                 "type": "object",
-                "description": "The person's logo, drawn only in the title block; absent for none. Answered only when asked for (`include=logo`).",
+                "description": "The person's logo, a PNG the core encoded from their upload, at most 512 KB and 1024 pixels each way; absent for none.",
                 "additionalProperties": false,
                 "required": [
                   "png"
@@ -6535,9 +9714,79 @@ export const ACTIONS: readonly Action[] = [
                 "properties": {
                   "png": {
                     "type": "string",
-                    "description": "A PNG in standard base64, at most 512 KB and 1024 pixels each way, as the core encoded it from the person's upload.",
                     "minLength": 1,
                     "maxLength": 699052
+                  }
+                }
+              },
+              "coverImage": {
+                "type": "object",
+                "description": "The design's cover image, drawn by the plate style and offered to a custom cover: a PNG or a JPEG the core encoded from the upload, at most 2 MB and 2048 pixels each way, under the key that names its format.",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "jpeg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  },
+                  "png": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2796204
+                  }
+                }
+              },
+              "customCover": {
+                "type": "object",
+                "description": "The design's custom cover, drawn when the cover style is custom: its Typst source, the images it may draw (each a PNG or a JPEG the core encoded, named by the renderer in this order) and a PNG thumbnail of its last render.",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "images"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "maxProperties": 1,
+                      "additionalProperties": false,
+                      "properties": {
+                        "jpeg": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        },
+                        "png": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2796204
+                        }
+                      }
+                    }
+                  },
+                  "thumbnail": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "png"
+                    ],
+                    "properties": {
+                      "png": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 409600
+                      }
+                    }
                   }
                 }
               }
@@ -6549,7 +9798,7 @@ export const ACTIONS: readonly Action[] = [
     "responses": [
       {
         "code": "200",
-        "description": "The saved settings."
+        "description": "The design, as stored."
       }
     ]
   },
@@ -6563,6 +9812,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Set whether runs In Agentry attach the caller's live voice by default.",
     "description": "The flag comes on when a voice first goes live; a field not sent keeps its value.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "voice:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -6599,6 +9852,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Update a webhook endpoint (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6634,7 +9891,27 @@ export const ACTIONS: readonly Action[] = [
           "events": {
             "type": "array",
             "items": {
-              "type": "string"
+              "title": "WebhookEventType",
+              "type": "string",
+              "description": "An event an endpoint can subscribe to. `run.ended` (a run of one of the organization's QuickAgents In Agentry ended, in any state) is delivered only where the registry runs QuickAgents, and `managed.updated` (the organization's administrators changed its managed settings) only where it keeps them.",
+              "enum": [
+                "agent.created",
+                "version.submitted",
+                "version.published",
+                "version.rejected",
+                "version.needs_review",
+                "version.yanked",
+                "agent.quarantined",
+                "agent.reinstated",
+                "advisory.published",
+                "agent.dependency_alert",
+                "scan.completed",
+                "member.added",
+                "member.removed",
+                "policy.updated",
+                "run.ended",
+                "managed.updated"
+              ]
             }
           },
           "active": {
@@ -6658,8 +9935,12 @@ export const ACTIONS: readonly Action[] = [
       "knowledge"
     ],
     "summary": "Upload a pack's sealed tree, which replaces the one before and is scanned.",
-    "description": "One PUT of the sealed tree (`pkg/packseal`: the pack's canonical tar sealed under its data key), at most a 10 MB pack; past that 413 `upload-too-large`, a tree past the pack's caps 413 `knowledge-too-large`, a tree that is not the digest its header names 422 `knowledge-digest-mismatch`, and a tree past the owner's allocation 413 `knowledge-allocation` with `bytes` and `max`. The registry opens it to check it before it keeps it, stores it sealed, and queues its scan: the pack is `scanning` until the scan ends and `ready` after, findings or not.",
+    "description": "One PUT of the sealed tree (`pkg/packseal`: the pack's canonical tar sealed under its data key), at most a 10 MB pack; past that 413 `upload-too-large`, a tree past the pack's caps 413 `knowledge-too-large`, a tree that is not the digest its header names 422 `knowledge-digest-mismatch`, and a tree past the owner's allocation 413 `knowledge-allocation` with `bytes`, `max` and `enabled`: when `enabled` is false the allocation is not in force and takes no more knowledge, and `max` is left out. The registry opens it to check it before it keeps it, stores it sealed, and queues its scan: the pack is `scanning` until the scan ends and `ready` after, findings or not.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6694,6 +9975,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Upload a shared pack's sealed tree, which replaces the one before and is scanned (admins).",
     "description": "As `PUT /knowledge/packs/{packId}/tree`, counted against the allocation the organization's packs draw on.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6736,6 +10021,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Check the DNS TXT record and mark verified (admin+).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "org:admin"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6781,6 +10070,8 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Confirm an email address with the mailed token.",
     "description": "Activates the account whose address the mailed link was sent to (POST /user/email-verification sends it).",
     "public": true,
+    "caller": "public",
+    "scopes": [],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -6807,6 +10098,76 @@ export const ACTIONS: readonly Action[] = [
     ]
   },
   {
+    "id": "withdrawVersion",
+    "method": "POST",
+    "path": "/agents/{ns}/{name}/versions/{version}/withdraw",
+    "tags": [
+      "versions"
+    ],
+    "summary": "Withdraw a version waiting in human review (publish permission).",
+    "description": "Takes back a version whose scan held it for a person's review (`needs_review`). Its review item closes as `withdrawn`, the version moves to the terminal `withdrawn` state, and the audit log records who withdrew it and why. A withdrawn version is never installable, and its version number stays used: publish a fix as a new version. `409` when the version is not waiting in review: still scanning, already published, rejected or withdrawn, or already decided by a reviewer.",
+    "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:publish"
+    ],
+    "sessionOnly": false,
+    "deprecated": false,
+    "params": [
+      {
+        "name": "ns",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "name",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,63}[a-z0-9])?$"
+        }
+      },
+      {
+        "name": "version",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+].*)?$"
+        }
+      }
+    ],
+    "body": {
+      "required": false,
+      "contentType": "application/json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the version is withdrawn; kept in the audit log."
+          }
+        }
+      }
+    },
+    "responses": [
+      {
+        "code": "204",
+        "description": "Withdrawn."
+      },
+      {
+        "code": "409",
+        "description": "The version is not waiting in review."
+      }
+    ]
+  },
+  {
     "id": "wrapKnowledgeKey",
     "method": "POST",
     "path": "/knowledge/keys/wrap",
@@ -6816,6 +10177,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Wrap a pack's data key for the caller.",
     "description": "The caller's wrapper seals the 32-byte data key; the answer is what a client keeps beside a sealed pack. On a core registry the wrapper is the deployment's knowledge sealing key; an extension may wrap to the account's own key instead.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [],
@@ -6854,6 +10219,10 @@ export const ACTIONS: readonly Action[] = [
     "summary": "Wrap a data key for the organization (admins).",
     "description": "The wrapper seals the 32-byte data key for the organization: on a core registry under the deployment's knowledge sealing key, on an extension's to the organization's own key.",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "knowledge:write"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [
@@ -6901,6 +10270,10 @@ export const ACTIONS: readonly Action[] = [
     ],
     "summary": "Yank a published version (publish permission).",
     "public": false,
+    "caller": "person",
+    "scopes": [
+      "agent:publish"
+    ],
     "sessionOnly": false,
     "deprecated": false,
     "params": [

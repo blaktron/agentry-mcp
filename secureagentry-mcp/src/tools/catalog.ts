@@ -19,6 +19,7 @@ import {
   searchActions,
   summariseHit,
 } from "../catalog.js";
+import { UploadRequiredError } from "../errors.js";
 import { registerTool } from "../toolargs.js";
 import { guard, render, textResult, errorResult, type ToolModule } from "./common.js";
 
@@ -31,7 +32,9 @@ export const catalogTools: ToolModule = (server, ctx) => {
       description:
         "Search every operation in the Agentry API contract by intent, and get back operation ids " +
         "to run with agentry_execute_action. Use this for anything the dedicated agentry_* tools " +
-        `do not cover. Tags: ${ALL_TAGS.join(", ")}.`,
+        "do not cover. Each operation says who may call it: `caller`, and `scopes`, any one of which " +
+        "admits a token (beside `public`, it lets a token read what is private too). One marked " +
+        `\`sessionOnly\` refuses every token. Tags: ${ALL_TAGS.join(", ")}.`,
       inputSchema: {
         query: z
           .string()
@@ -131,6 +134,9 @@ export const catalogTools: ToolModule = (server, ctx) => {
           );
         }
 
+        if (action.body && action.body.contentType !== "application/json")
+          throw new UploadRequiredError(action);
+
         const missing = missingParams(action, {
           ...(pathParams ? { path: pathParams } : {}),
           ...(queryParams ? { query: queryParams } : {}),
@@ -157,6 +163,7 @@ export const catalogTools: ToolModule = (server, ctx) => {
                   pathParams: pathParams ?? {},
                   queryParams: queryParams ?? {},
                   hasBody: body !== undefined,
+                  scopes: action.scopes,
                   sessionOnly: action.sessionOnly,
                   wouldBeRefused: action.sessionOnly && !ctx.config.sessionCookie,
                 },
