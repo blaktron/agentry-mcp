@@ -11,7 +11,7 @@
 
 import { z } from "zod";
 
-import { ACTIONS } from "../catalog.generated.js";
+import { ACTIONS, API_VERSION, SCOPES } from "../catalog.generated.js";
 import { registerTool } from "../toolargs.js";
 import { guard, render, textResult, uuidSchema, type ToolModule } from "./common.js";
 
@@ -38,7 +38,7 @@ export const accountTools: ToolModule = (server, ctx) => {
           `Registry: ${ctx.config.registry}`,
           `Credential: ${ctx.config.credentialSource}${ctx.client.usesSession ? " (browser session)" : ""}`,
           ctx.config.readOnly ? "Mode: read-only (writes are refused)" : "Mode: read-write",
-          `Catalog: ${ACTIONS.length} API operations, contract version ${meta.data && typeof meta.data === "object" && "version" in meta.data ? String((meta.data as { version?: unknown }).version) : "unknown"}`,
+          `Catalog: ${ACTIONS.length} operations of API ${API_VERSION}; the registry runs version ${meta.data && typeof meta.data === "object" && "version" in meta.data ? String((meta.data as { version?: unknown }).version) : "unknown"}`,
         ];
 
         if (ctx.config.credentialSource === "none") {
@@ -101,18 +101,7 @@ export const accountTools: ToolModule = (server, ctx) => {
       inputSchema: {
         name: z.string().max(120).describe("Label for the token, shown in the token list."),
         scopes: z
-          .array(
-            z.enum([
-              "repo:read",
-              "repo:write",
-              "agent:publish",
-              "agent:read",
-              "org:admin",
-              "review:act",
-              "audit:read",
-              "user:profile",
-            ]),
-          )
+          .array(z.enum(SCOPES))
           .min(1)
           .describe("Scopes to grant. Grant the narrowest set the job needs."),
         expiresAt: z

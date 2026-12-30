@@ -116,6 +116,36 @@ test("session-only routes are refused before a request is made", async () => {
   assert.equal(fetchImpl.calls.length, 0, "nothing should have been sent");
 });
 
+test("the refusal says who may make the call", async () => {
+  for (const [id, who] of [
+    ["createToken", /only a signed-in person in a browser session may call it/],
+    ["suspendOrg", /only platform staff in a browser session may call it/],
+    ["checkDraft", /only one of the registry's own hosted jobs, or platform staff/],
+  ])
+    await assert.rejects(
+      () => client({}, stubFetch({ body: "{}" })).call(id),
+      (err) => err instanceof SessionRequiredError && who.test(err.toToolMessage()),
+      id,
+    );
+});
+
+test("a 403 names the scopes that admit a token to that operation", async () => {
+  const forbidden = { status: 403, body: JSON.stringify({ title: "Forbidden" }) };
+  const message = async (overrides, id, path) => {
+    const err = await client(overrides, stubFetch(forbidden))
+      .call(id, { path })
+      .catch((e) => e);
+    return err.toToolMessage();
+  };
+  const agent = { ns: "a", name: "b" };
+  assert.match(await message({}, "deleteAgent", agent), /\(agent:manage or org:admin\)/);
+  assert.match(await message({}, "getOrgKnowledgeUsage", { org: "a" }), /\(knowledge:read\)/);
+  assert.doesNotMatch(
+    await message({ token: undefined, sessionCookie: "s3ss" }, "deleteAgent", agent),
+    /scope/,
+  );
+});
+
 test("a session cookie unlocks the session-only routes", async () => {
   const fetchImpl = stubFetch({ status: 201, body: "{}" });
   await client({ sessionCookie: "s3ss" }, fetchImpl).call("createToken", {

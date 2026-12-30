@@ -37,14 +37,15 @@ function instructions(config: Config): string {
     "- Say what the registry says. It reports agents as scanned, with a finding count, and signed — " +
       "never as safe. Static scanning reduces risk; the manifest's capability contract is what the " +
       "runner enforces at run time.",
-    "- Token minting and revocation, SSH keys, sessions and 2FA refuse personal access tokens " +
-      "outright. Those tools will tell you when they need a browser session instead.",
+    "- Some operations refuse personal access tokens outright: minting and revoking tokens, SSH " +
+      "keys, sessions, invitations, an organization's policy, and the staff ones that change " +
+      "something. They say so before anything is sent; do not retry with other scopes.",
     "- A 404 on an agent means either no such agent or one this credential cannot read. Do not " +
       "report it as proof the agent does not exist.",
     "",
     `Start with agentry_whoami if you do not yet know the account or its permissions. The dedicated ` +
       `tools cover account and repository work; agentry_search_actions reaches the rest of the ` +
-      `${ACTIONS.length}-operation API (contract version ${API_VERSION}).`,
+      `${ACTIONS.length}-operation API (${API_VERSION}).`,
     config.readOnly ? "\nThis server is running read-only: every write will be refused." : "",
   ]
     .join("\n")

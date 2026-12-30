@@ -1,8 +1,8 @@
 {
   "source": "https://github.com/blaktron/agentry/blob/main/schemas/openapi.yaml",
-  "commit": "cf64a2348999435ccd0c41e438e03a1064e4f727",
-  "committedAt": "2026-11-01T15:34:33-05:00",
-  "vendoredAt": "2026-11-01T23:26:04Z",
-  "sha256": "906e15a3bac2d148f20845b015958caba9b51443526e9472c585d0e178e757b0",
+  "commit": "aa57bb39f5021a7cdaa0449161f32679199a4072",
+  "committedAt": "2026-12-30T12:16:09-05:00",
+  "vendoredAt": "2026-12-30T20:54:22Z",
+  "sha256": "e0e54476ec703902a7ba4d59a5915c04da0894d4ea66964abbb959547683af05",
   "note": "Vendored copy of the Agentry API contract. Refresh with scripts/sync-spec.sh, then npm run generate. CI fails if src/catalog.generated.ts does not match this file."
 }
