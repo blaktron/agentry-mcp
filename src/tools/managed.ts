@@ -8,7 +8,6 @@
 import { z } from "zod";
 
 import { ArgumentError, flag } from "../argv.js";
-import { runCli } from "../cli.js";
 import { guard, type Driver } from "../driver.js";
 import { toToolResult } from "../envelope.js";
 import { registerTool } from "../toolargs.js";
@@ -90,7 +89,7 @@ export function registerManagedTools(d: Driver): void {
         flag(refresh, "registry", a.registry);
         // refresh prints a line, not JSON: the exit code is the answer, and
         // what is held is read back as JSON.
-        const changed = await runCli(d.bin, refresh, d.defaults);
+        const changed = await d.cli(refresh);
         if (changed.spawnError || changed.code !== 0)
           return toToolResult("agentry_managed_refresh", changed);
         const show = ["managed", "show", "--json"];

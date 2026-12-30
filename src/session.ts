@@ -442,11 +442,13 @@ function stopSession(d: Driver, then: () => void): void {
  * Ends what this server holds for its host: the open chat and every run a
  * call waits on, each with the interrupt the CLI handles (teardown,
  * envelope, receipts). The server going away must not leave them running on
- * their own. Resolves once they are gone; detached runs go on.
+ * their own. Resolves once they are gone, and any other command a call waits
+ * on is done; detached runs go on.
  */
 async function stopHeld(d: Driver): Promise<void> {
   await Promise.allSettled([
     d.runs.close(),
+    d.closeCommands(CLOSE_GRACE_MS),
     new Promise<void>((resolve) => stopSession(d, resolve)),
   ]);
 }
@@ -479,7 +481,7 @@ export function installShutdown(d: Driver): void {
     const s = d.sessions.current;
     if (s && !s.exited) s.child.kill("SIGKILL");
   });
-  stopOnClose(d);
+  d.server.server.onclose = leave;
 }
 
 export type SessionStartArgs = RunArgs;

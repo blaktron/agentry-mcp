@@ -3,7 +3,7 @@
 // when the host kills the server meanwhile; a detached run goes on.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -92,7 +92,32 @@ async function serverProcess(t, env = {}) {
     const { digest } = JSON.parse(p.content[0].text);
     return { answer: request("tools/call", { name, arguments: { ...args, confirm: digest } }) };
   };
-  return { child, exited, files, consented };
+  return { child, exited, files, consented, request };
+}
+
+/** A CLI whose `schedule pause` and `setup` take a while and say in the file done how they ended. */
+function slowCLI() {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-mcp-slow-"));
+  const files = {
+    bin: join(dir, "agentry"),
+    started: join(dir, "started"),
+    done: join(dir, "done"),
+  };
+  writeFileSync(
+    files.bin,
+    `#!/usr/bin/env bash
+case "$1 $2" in
+  "schedule pause")
+    echo $$ > "${files.started}"; sleep 0.8; echo paused; echo finished >> "${files.done}" ;;
+  "setup --json")
+    trap 'echo tearing down >&2; echo interrupted >> "${files.done}"; exit 1' INT
+    echo $$ > "${files.started}"; for i in $(seq 200); do sleep 0.05; done; echo '{}' ;;
+  *) exec "${FAKE}" "$@" ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  return files;
 }
 
 const ways = {
@@ -173,4 +198,54 @@ test("the end of standard input ends an open chat", async (t) => {
   s.child.stdin.end();
   assert.equal(await s.exited, 0);
   assert.equal(alive(pid), false, "the chat is still going");
+});
+
+test("the end of standard input lets a short command finish, and its answer goes out", async (t) => {
+  const cli = slowCLI();
+  const s = await serverProcess(t, { AGENTRY_BIN: cli.bin });
+  const answer = s.request("tools/call", {
+    name: "agentry_schedule_pause",
+    arguments: { id: "y34k0ku5us", action: "pause" },
+  });
+  await until("the command", () => read(cli.started));
+  s.child.stdin.end();
+  assert.equal(await s.exited, 0);
+  assert.equal(read(cli.done), "finished");
+  assert.ok((await answer).content);
+});
+
+test("the end of standard input interrupts a command that has a teardown", async (t) => {
+  const cli = slowCLI();
+  const s = await serverProcess(t, { AGENTRY_BIN: cli.bin });
+  void s.request("tools/call", { name: "agentry_setup", arguments: {} });
+  await until("the command", () => read(cli.started));
+  s.child.stdin.end();
+  assert.equal(await s.exited, 0);
+  assert.equal(read(cli.done), "interrupted");
+});
+
+test("a run whose CLI is gone when it starts is an error, and the server goes on", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-mcp-gone-"));
+  const bin = join(dir, "agentry");
+  // Removed by the confirm's last look at this computer, right before the run.
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env bash
+case "$1" in doctor) [ -e "${dir}/confirming" ] && rm "${bin}" ;; esac
+exec "${FAKE}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const s = await serverProcess(t, { AGENTRY_BIN: bin });
+  const p = await s.request("tools/call", { name: "agentry_run", arguments: RUN });
+  const { digest } = JSON.parse(p.content[0].text);
+  writeFileSync(join(dir, "confirming"), "");
+  const r = await s.request("tools/call", {
+    name: "agentry_run",
+    arguments: { ...RUN, confirm: digest },
+  });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /could not run .*ENOENT/);
+  const runs = await s.request("tools/call", { name: "agentry_run_status", arguments: {} });
+  assert.equal(JSON.parse(runs.content[0].text).runs.length, 1);
 });

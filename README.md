@@ -319,18 +319,17 @@ so its teardown runs and its receipts and envelope are written; MCP delivers
 no result for a cancelled call, so the envelope is kept under a run id and
 `agentry_run_status` (without an id) lists it. When the host goes away, by a
 signal or by closing the server's standard input, the server ends every run a
-call waits on and an open chat the same way, and leaves once their teardown is
-done; a run finishes its teardown even when the server is killed meanwhile. A
-confirm with `detach: true` returns the run's id at once; the run writes to
-`out`, or to `./agentry-out/<ns>-<name>-<id>` under the working folder, and
-goes on if the server stops. `agentry_run_status` reports its
+call waits on and an open chat the same way, lets a short command it is running
+finish, and leaves once all that is done; a run finishes its teardown even when
+the server is killed meanwhile. A confirm with `detach: true` returns the run's
+id at once; the run writes to `out`, or to `./agentry-out/<ns>-<name>-<id>`
+under the working folder, and goes on if the server stops. `agentry_run_status` reports its
 progress (the narration's line count and tail) while it runs and, once it
 ends, the same result the blocking call returns: the envelope, the
 deliverables, a failure class as a tool error. `agentry_run_cancel` sends it
 SIGINT and waits up to `waitSeconds` for the envelope; a run an earlier server
 started gets it only while its process is still the one its record names. The
-digest is the same
-for a waited and a detached start: `detach` is not among the consent facts.
+digest is the same for a waited and a detached start: `detach` is not among the consent facts.
 `agentry_draft`, `agentry_review`, `agentry_knowledge_build` and
 `agentry_voice_build` and `agentry_report_design_build` take `detach` too. Every run leaves a record under
 `AGENTRY_MCP_STATE` (default `~/.agentry/mcp`), so a server started later

@@ -28,7 +28,8 @@ export async function processStart(pid: number): Promise<string | undefined> {
     execFile(
       "ps",
       ["-o", "lstart=", "-p", String(pid)],
-      { env: { ...process.env, LC_ALL: "C" }, timeout: 5000 },
+      // The same words whatever the language and the time zone are by then.
+      { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, timeout: 5000 },
       (err, stdout) => resolve(err ? undefined : stdout.trim() || undefined),
     );
   });

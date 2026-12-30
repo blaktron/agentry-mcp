@@ -8,7 +8,6 @@
 import { z } from "zod";
 
 import { ArgumentError, bool, flag, value } from "../argv.js";
-import { runCli } from "../cli.js";
 import { guard, type Driver } from "../driver.js";
 import { toToolResult } from "../envelope.js";
 import { registerTool } from "../toolargs.js";
@@ -151,7 +150,7 @@ export function registerReadTools(d: Driver): void {
         const id = checkScheduleId(a.id);
         // pause and resume print a line, not JSON: the exit code is the answer,
         // and the schedule's state is read back as JSON.
-        const changed = await runCli(d.bin, ["schedule", a.action, id], d.defaults);
+        const changed = await d.cli(["schedule", a.action, id]);
         if (changed.spawnError || changed.code !== 0)
           return toToolResult("agentry_schedule_pause", changed);
         return d.run("agentry_schedule_pause", ["schedule", "show", id, "--json"]);

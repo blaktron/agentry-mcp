@@ -534,7 +534,9 @@ async function holderOf(record: RunRecord): Promise<"the run" | "nobody" | "unkn
 
 /**
  * Hands each complete line written to file to onLine, as it is written.
- * Returns a function that reads what is left and stops.
+ * Returns a function that reads what is left and stops; called again, it does
+ * nothing, since a process that could not start reports both an error and its
+ * end.
  */
 function followLines(file: string, onLine: (line: string) => void): () => void {
   const fd = openSync(file, "r");
@@ -548,9 +550,11 @@ function followLines(file: string, onLine: (line: string) => void): () => void {
       for (const line of lines) if (line.trim()) onLine(line);
     }
   };
-  const timer = setInterval(read, FOLLOW_MS);
+  let timer: NodeJS.Timeout | undefined = setInterval(read, FOLLOW_MS);
   return () => {
+    if (!timer) return;
     clearInterval(timer);
+    timer = undefined;
     read();
     closeSync(fd);
   };
