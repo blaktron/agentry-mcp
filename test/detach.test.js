@@ -4,10 +4,13 @@
 // detached run; a run an earlier server started is judged by its process
 // and its files.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+
+import { processStart } from "../dist/process.js";
 
 import { connect, receivedArgv } from "./helpers.js";
 
@@ -381,4 +384,151 @@ test("a detached run started by one server is found by the next through the shar
   });
   assert.equal(ended.exitClass, "ok");
   assert.equal(ended.id, d.id);
+});
+
+test("a process is told from another by when it started", async () => {
+  const other = spawn("sleep", ["60"]);
+  try {
+    const mine = await processStart(process.pid);
+    assert.ok(mine);
+    assert.equal(await processStart(process.pid), mine);
+    assert.ok(await processStart(other.pid));
+    assert.equal(await processStart(2 ** 22 - 6), undefined);
+    if (process.platform === "linux") assert.notEqual(await processStart(other.pid), mine);
+  } finally {
+    other.kill("SIGKILL");
+  }
+});
+
+// A process of the person's that writes a line for each interrupt it gets.
+async function bystander() {
+  const file = join(mkdtempSync(join(tmpdir(), "agentry-mcp-other-")), "signals");
+  const child = spawn("bash", [
+    "-c",
+    `trap 'echo interrupted >> "${file}"' INT; echo ready > "${file}"; while :; do sleep 0.05; done`,
+  ]);
+  await until(() => existsSync(file) && readFileSync(file, "utf8") !== "");
+  const signals = () =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .filter((l) => l === "interrupted");
+  return { child, signals };
+}
+
+test("cancelling a run an earlier server started signals its process, once, and never another one", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "agentry-mcp-state-"));
+  const runs = join(stateDir, "runs");
+  mkdirSync(runs, { recursive: true });
+  const { client } = await connect({ AGENTRY_MCP_STATE: stateDir });
+  const other = await bystander();
+  const pid = other.child.pid;
+  const record = (id, fields) =>
+    writeFileSync(
+      join(runs, `${id}.json`),
+      JSON.stringify({
+        id,
+        tool: "agentry_run",
+        what: "acme/widget@1.0.0",
+        detached: true,
+        startedAt: new Date().toISOString(),
+        state: "running",
+        pid,
+        stdoutFile: join(runs, `${id}.stdout`),
+        ...fields,
+      }),
+    );
+  const cancel = async (id) => {
+    const r = await client.callTool({
+      name: "agentry_run_cancel",
+      arguments: { id, waitSeconds: 1 },
+    });
+    return r.content[0].text;
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+  try {
+    // The run has ended: its result is reported, whoever has its id now.
+    record("aaaaaaaaaaaa", { pidStart: await processStart(pid) });
+    writeFileSync(
+      join(runs, "aaaaaaaaaaaa.stdout"),
+      JSON.stringify({ status: "ok", exitCode: 0, exitClass: "ok", result: "done" }),
+    );
+    assert.equal(JSON.parse(await cancel("aaaaaaaaaaaa")).state, "ended");
+
+    // Its process is gone and another one was given the id.
+    record("bbbbbbbbbbbb", { pidStart: "an earlier process" });
+    assert.match(await cancel("bbbbbbbbbbbb"), /is lost: its process is gone/);
+
+    // A record that does not say when its process started.
+    record("cccccccccccc", {});
+    const unknown = JSON.parse(await cancel("cccccccccccc"));
+    assert.equal(unknown.state, "running");
+    assert.equal(unknown.cancelRequested, undefined);
+    assert.match(unknown.note, /nothing was signalled/);
+
+    await settle();
+    assert.deepEqual(other.signals(), [], "another process was signalled");
+
+    // The process is the run's.
+    record("dddddddddddd", { pidStart: await processStart(pid) });
+    for (let i = 0; i < 3; i++) {
+      const o = JSON.parse(await cancel("dddddddddddd"));
+      assert.equal(o.state, "running");
+      assert.equal(o.cancelRequested, true);
+    }
+    await settle();
+    assert.deepEqual(other.signals(), ["interrupted"]);
+  } finally {
+    other.child.kill("SIGKILL");
+  }
+});
+
+test("a result the output folder held before the run is not the run's", async () => {
+  const out = mkdtempSync(join(tmpdir(), "agentry-mcp-out-"));
+  writeFileSync(
+    join(out, "result.json"),
+    JSON.stringify({ status: "ok", exitCode: 0, exitClass: "ok", result: "an earlier result" }),
+  );
+  const pid = pidFile();
+  const env = { FAKE_RUN_SLEEP: "2", FAKE_RUN_PID: pid, FAKE_RUN_RESULT_FILE: "1" };
+  const first = await connect(env);
+  const start = async (args) => {
+    const digest = await consented(first.client, args);
+    const r = await first.client.callTool({
+      name: "agentry_run",
+      arguments: { ...RUN, ...args, detach: true, confirm: digest },
+    });
+    return JSON.parse(r.content[0].text).id;
+  };
+  const later = async (id) => {
+    const next = await connect({ AGENTRY_MCP_STATE: first.stateDir });
+    return (await status(next.client, id)).content[0].text;
+  };
+
+  // While it runs, and after it wrote its own.
+  const id = await start({ out });
+  await until(() => existsSync(pid));
+  assert.equal(JSON.parse(await later(id)).state, "running");
+  await until(() => processGone(pid));
+  // The result on standard output comes first; without it the folder's counts.
+  writeFileSync(join(first.stateDir, "runs", `${id}.stdout`), "");
+  const recordFile = join(first.stateDir, "runs", `${id}.json`);
+  await until(() => JSON.parse(readFileSync(recordFile, "utf8")).state === "ended");
+  const { raw: _raw, endedAt: _endedAt, ...running } = JSON.parse(readFileSync(recordFile, "utf8"));
+  writeFileSync(recordFile, JSON.stringify({ ...running, state: "running" }));
+  const own = JSON.parse(await later(id));
+  assert.equal(own.state, "ended");
+  assert.equal(own.result.result, "done");
+
+  // Killed before it wrote one: lost, whatever the folder holds.
+  writeFileSync(pid, "");
+  const killed = await start({ out });
+  await until(() => readFileSync(pid, "utf8").trim() !== "");
+  const other = await connect({ AGENTRY_MCP_STATE: first.stateDir });
+  process.kill(Number(readFileSync(pid, "utf8").trim()), "SIGKILL");
+  await until(() => processGone(pid));
+  const text = await until(async () => {
+    const t = (await status(other.client, killed)).content[0].text;
+    return /"state":"running"/.test(t) ? undefined : t;
+  });
+  assert.doesNotMatch(text, /"result":"done"|an earlier result/);
 });

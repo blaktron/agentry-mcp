@@ -18,7 +18,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, test } from "node:test";
 
 import { ALL_FEATURES } from "../dist/cli.js";
-import { stopSessionsOnClose } from "../dist/session.js";
+import { stopOnClose } from "../dist/session.js";
 import { connect as connectServer, receivedArgv, scratchArgv } from "./helpers.js";
 
 const clients = [];
@@ -30,7 +30,7 @@ const HOLD_TURN = { FAKE_TURN_DELAY: "30", FAKE_TURN_UNTIL_STEER: "1" };
 async function connect(env) {
   const c = await connectServer(env);
   // As the entry point does: closing the transport ends the open chat.
-  stopSessionsOnClose(c.driver);
+  stopOnClose(c.driver);
   clients.push(c.client);
   return c;
 }

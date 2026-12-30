@@ -439,28 +439,47 @@ function stopSession(d: Driver, then: () => void): void {
 }
 
 /**
- * When the host closes the transport, the open chat, if any, gets the
- * interrupt the CLI handles (teardown, envelope, receipts): the server going
- * away must not leave a chat running on its own.
+ * Ends what this server holds for its host: the open chat and every run a
+ * call waits on, each with the interrupt the CLI handles (teardown,
+ * envelope, receipts). The server going away must not leave them running on
+ * their own. Resolves once they are gone; detached runs go on.
  */
-export function stopSessionsOnClose(d: Driver): void {
-  d.server.server.onclose = () => stopSession(d, () => {});
+async function stopHeld(d: Driver): Promise<void> {
+  await Promise.allSettled([
+    d.runs.close(),
+    new Promise<void>((resolve) => stopSession(d, resolve)),
+  ]);
+}
+
+/** When the host closes the transport, what the server holds for it is ended. */
+export function stopOnClose(d: Driver): void {
+  d.server.server.onclose = () => void stopHeld(d);
 }
 
 /**
- * The server's own interrupt ends the open chat the same way, and the
- * process's exit kills one still running. Installed by the entry point, not
- * at import.
+ * Ends the server once what it holds is ended: at a signal, at the end of
+ * standard input, which is how a host that goes away shows (the transport
+ * does not report it), or when the transport closes. The process's exit
+ * kills a chat still running. Installed by the entry point, not at import.
  */
 export function installShutdown(d: Driver): void {
-  for (const sig of ["SIGINT", "SIGTERM"] as const) {
-    process.once(sig, () => stopSession(d, () => process.exit(0)));
-  }
+  let leaving: Promise<void> | undefined;
+  const leave = () => {
+    leaving ??= stopHeld(d).then(() => process.exit(0));
+  };
+  // The handlers stay: without one, a second signal would end this process
+  // before the teardown it waits for. The waits have limits of their own.
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, leave);
+  process.stdin.once("end", leave);
+  process.stdin.once("close", leave);
+  // With the host gone nobody reads an answer or a note any more.
+  process.stdout.on("error", () => {});
+  process.stderr.on("error", () => {});
   process.on("exit", () => {
     const s = d.sessions.current;
     if (s && !s.exited) s.child.kill("SIGKILL");
   });
-  stopSessionsOnClose(d);
+  stopOnClose(d);
 }
 
 export type SessionStartArgs = RunArgs;
@@ -518,6 +537,10 @@ export async function sessionStart(d: Driver, a: SessionStartArgs): Promise<Call
       env: { ...process.env, ...d.env },
       cwd: d.cwd,
       stdio: ["pipe", "pipe", "pipe", "pipe"],
+      // Its own process group, so an interrupt at the server's terminal is
+      // the server's to pass on, once: the CLI ends at a second one before
+      // its teardown is done. The end of its input still ends it.
+      detached: true,
     });
     session = new ProtocolSession(
       child,

@@ -478,7 +478,8 @@ export function registerRunTools(d: Driver): void {
         "to waitSeconds for the end and returns the run as agentry_run_status would: cancelled with the CLI's " +
         "envelope (the class it reports, `cancelled: true` beside it), or still running if the teardown is not " +
         "done yet, in which case call agentry_run_status again. A run started by an earlier server process is " +
-        "signalled by its process id. Cancel only when the person asks.",
+        "signalled only while its process is still the one the record names; where that cannot be told, nothing " +
+        "is signalled and `note` says so. Cancel only when the person asks.",
       inputSchema: {
         id: z.string().describe("The run id a detached start or agentry_run_status returned."),
         waitSeconds: z
@@ -500,6 +501,7 @@ export function registerRunTools(d: Driver): void {
       guard("agentry_run_cancel", async () => {
         const s = await d.runs.cancel(a.id);
         if (!s) throw new ArgumentError(noSuchRun(a.id));
+        if (s.record.state === "running" && !s.record.cancelRequested) return statusResult(d, s);
         const waited = await d.runs.waitForEnd(a.id, (a.waitSeconds ?? 30) * 1000, extra.signal);
         return statusResult(d, waited ?? s);
       }),

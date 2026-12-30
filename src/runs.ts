@@ -1,9 +1,11 @@
 /**
  * The runs this server starts, each under an id a host can ask about and
  * cancel. A blocking run is the CLI process a tool call waits on; a
- * detached run is started in its own process group with its output in
- * files, so the tool call returns at once and the run outlives this
- * server. Every run leaves a record under the state directory
+ * detached run is one the tool call does not wait for, and it outlives this
+ * server. Either way the CLI has its own process group and writes to files:
+ * a signal meant for this server does not reach it, and it can finish its
+ * teardown when this server is killed, where a write to a closed pipe would
+ * end it. Every run leaves a record under the state directory
  * (AGENTRY_MCP_STATE, else ~/.agentry/mcp), so a server started later can
  * say what became of a run it did not start: still going (its process
  * answers), ended (the envelope the CLI wrote to its stdout file or to
@@ -15,21 +17,25 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, openSync, readSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import { interrupt, runCli, type CliResult } from "./cli.js";
+import { interrupt, type CliResult } from "./cli.js";
 import type { Driver } from "./driver.js";
 import { tail, toToolResult } from "./envelope.js";
+import { processStart } from "./process.js";
 
 /** How long an ended run's record and log are kept before the listing removes them. */
 const KEEP_RECORDS_MS = 14 * 24 * 60 * 60 * 1000;
 /** How many narration lines a blocking run keeps in memory for the status tool. */
 const PROGRESS_LINES = 40;
+/** How often a blocking run's narration is read from its log. */
+const FOLLOW_MS = 200;
 
 export type RunState = "running" | "ended" | "cancelled" | "lost";
 
@@ -42,12 +48,16 @@ export interface RunRecord {
   what: string;
   detached: boolean;
   pid?: number;
+  /** When the process pid started (processStart): what a later process with the same id does not match. */
+  pidStart?: string;
   startedAt: string;
   endedAt?: string;
   state: RunState;
   /** The run's output folder when known: given to a detached run, read from the envelope after a blocking one. */
   outDir?: string;
-  /** Where the detached CLI's stdout (its envelope) and stderr (its narration) go. */
+  /** The result.json the output folder held before this run, by its stamp; "" for none. It is not this run's result. */
+  resultBefore?: string;
+  /** Where the CLI's stdout (its envelope) and stderr (its narration) go. */
   stdoutFile?: string;
   logFile?: string;
   /** Set once a cancel was asked for, whichever way the run then ended. */
@@ -95,6 +105,8 @@ export interface RunStatus {
 
 export class RunRegistry {
   private readonly held = new Map<string, Held>();
+  /** Set once the server is going: no run starts any more. */
+  private closing = false;
   /** One write of a record at a time, in order, so a start and an end that race land in order. */
   private readonly saving = new Map<string, Promise<void>>();
   private saves = 0;
@@ -120,10 +132,8 @@ export class RunRegistry {
   }
 
   /**
-   * Starts a run. A blocking one is the CLI process with its streams piped,
-   * as every tool runs the CLI; a detached one gets its own process group
-   * and its streams in files under the state directory, and is left to run
-   * when this process ends.
+   * Starts a run. A blocking one is ended with this server (close); a
+   * detached one is left to run when this process ends.
    */
   async start(o: StartOptions): Promise<Held> {
     const id = o.id ?? this.newId();
@@ -137,8 +147,11 @@ export class RunRegistry {
       detached: o.detached,
       startedAt: new Date().toISOString(),
       state: "running",
-      ...(o.outDir ? { outDir: o.outDir } : {}),
+      ...(o.outDir
+        ? { outDir: o.outDir, resultBefore: await stamp(join(o.outDir, "result.json")) }
+        : {}),
     };
+    if (this.closing) throw new Error("the server is closing; nothing was started");
     const held: Held = { record, progress: [], lines: 0, done: Promise.resolve({ content: [] }) };
     this.held.set(id, held);
     const settle = async (r: CliResult) => {
@@ -155,33 +168,33 @@ export class RunRegistry {
       await o.onEnd?.();
       return record.raw;
     };
-    if (o.detached) {
-      held.done = this.spawnDetached(o, record).then(settle);
-    } else {
-      const control = new AbortController();
-      held.cancel = () => control.abort();
-      held.done = runCli(this.d.bin, o.argv, {
-        ...this.d.defaults,
-        timeoutMs: o.timeoutMs,
-        graceMs: o.graceMs,
-        signal: control.signal,
-        onSpawn: (pid) => {
-          record.pid = pid;
-        },
-        onStderrLine: (line) => {
-          held.lines += 1;
-          held.progress.push(line);
-          if (held.progress.length > PROGRESS_LINES) held.progress.shift();
-          o.onStderrLine?.(line);
-        },
-      }).then(settle);
-    }
+    held.done = this.spawn(o, held).then(settle);
     // The record is written once the process is started, pid included.
+    if (record.pid) record.pidStart = await processStart(record.pid);
     await this.save(record);
     return held;
   }
 
-  private spawnDetached(o: StartOptions, record: RunRecord): Promise<CliResult> {
+  /**
+   * Ends every blocking run this server holds, as the host's cancel does,
+   * and waits for each one's teardown; its grace bounds the wait. Detached
+   * runs go on. No run starts after this.
+   */
+  async close(): Promise<void> {
+    this.closing = true;
+    const waited = [...this.held.values()].filter(
+      (h) => !h.record.detached && h.record.state === "running",
+    );
+    await Promise.allSettled(
+      waited.map(async (h) => {
+        await this.cancel(h.record.id);
+        await h.done;
+      }),
+    );
+  }
+
+  private spawn(o: StartOptions, held: Held): Promise<CliResult> {
+    const { record } = held;
     const stdoutFile = join(this.recordsDir, `${record.id}.stdout`);
     const logFile = join(this.recordsDir, `${record.id}.log`);
     record.stdoutFile = stdoutFile;
@@ -195,15 +208,25 @@ export class RunRegistry {
         cwd: defaults.cwd,
         env: { ...process.env, ...defaults.env },
         stdio: ["ignore", out, log],
-        detached: true,
+        // On Windows a process group of its own is a console window of its
+        // own, which only a run that outlives this server is given.
+        detached: o.detached || process.platform !== "win32",
       });
     } finally {
       // The child holds its own copies of the two descriptors.
       closeSync(out);
       closeSync(log);
     }
-    child.unref();
+    if (o.detached) child.unref();
     record.pid = child.pid;
+    const narration = o.detached
+      ? undefined
+      : followLines(logFile, (line) => {
+          held.lines += 1;
+          held.progress.push(line);
+          if (held.progress.length > PROGRESS_LINES) held.progress.shift();
+          o.onStderrLine?.(line);
+        });
     return new Promise<CliResult>((resolveResult) => {
       let ended: "timeout" | "cancel" | undefined;
       let dropHardKill = () => {};
@@ -218,17 +241,18 @@ export class RunRegistry {
               end("timeout");
             }, o.timeoutMs)
           : undefined;
-      const heldRun = this.held.get(record.id);
-      if (heldRun) heldRun.cancel = () => end("cancel");
+      held.cancel = () => end("cancel");
       // The timer must not keep this process alive for a run meant to outlive it.
-      timer?.unref();
+      if (o.detached) timer?.unref();
       child.on("error", (err) => {
         if (timer) clearTimeout(timer);
+        narration?.();
         resolveResult({ code: -1, stdout: "", stderr: "", spawnError: err.message });
       });
       child.on("close", async (code, signal) => {
         if (timer) clearTimeout(timer);
         dropHardKill();
+        narration?.();
         const stdout = await readFile(stdoutFile, "utf8").catch(() => "");
         const stderr = await readFile(logFile, "utf8").catch(() => "");
         if (ended && (signal || code === null)) {
@@ -257,8 +281,10 @@ export class RunRegistry {
   /**
    * Asks a run to stop: SIGINT to the CLI, so its teardown runs and it
    * writes its envelope; SIGKILL after the grace if it is still there. A run
-   * an earlier server started gets the SIGINT by its process id, and what
-   * became of it is read from its files.
+   * an earlier server started is read from its files first; one still going
+   * gets the SIGINT by its process id, only while that is still the process
+   * the record names, and only once, since a second one ends the CLI before
+   * its teardown is done.
    */
   async cancel(id: string): Promise<RunStatus | undefined> {
     const held = this.held.get(id);
@@ -270,17 +296,24 @@ export class RunRegistry {
       }
       return this.status(id);
     }
-    const record = await this.load(id);
-    if (!record) return undefined;
-    if (record.state === "running" && record.pid && alive(record.pid)) {
-      record.cancelRequested = true;
-      try {
-        process.kill(record.pid, "SIGINT");
-      } catch {
-        // gone between the check and the signal
-      }
-      await this.save(record);
+    const s = await this.status(id);
+    if (!s || s.record.state !== "running" || s.record.cancelRequested) return s;
+    const { record } = s;
+    if (!record.pid || (await holderOf(record)) !== "the run") {
+      return {
+        ...s,
+        note:
+          "nothing was signalled: a process with the run's id answers, and this computer cannot tell whether it is " +
+          `still the run. If it is (process ${record.pid}), the person can end it themselves`,
+      };
     }
+    record.cancelRequested = true;
+    try {
+      process.kill(record.pid, "SIGINT");
+    } catch {
+      // gone between the check and the signal
+    }
+    await this.save(record);
     return this.status(id);
   }
 
@@ -316,8 +349,8 @@ export class RunRegistry {
 
   /**
    * A record this process did not write: a run still marked running is
-   * judged by its process and its files. The files win over a living
-   * process id, since an id can be reused.
+   * judged by its files and its process. The files win over a living
+   * process, and a process that took the run's id later is not the run's.
    */
   private async refresh(record: RunRecord): Promise<RunStatus> {
     if (record.state !== "running") return { record, progress: await this.logTail(record) };
@@ -338,13 +371,11 @@ export class RunRegistry {
       await this.save(record);
       return { record, progress: await this.logTail(record) };
     }
-    if (record.pid && alive(record.pid)) {
+    if ((await holderOf(record)) !== "nobody") {
       return {
         record,
         progress: await this.logTail(record),
-        note: record.detached
-          ? "started by an earlier server process; its process still answers"
-          : "started by an earlier server process, which held its output; its process still answers, and when it ends result.json in its output folder is the record",
+        note: "started by an earlier server process; its process still answers",
       };
     }
     record.state = "lost";
@@ -371,6 +402,7 @@ export class RunRegistry {
     for (const file of candidates) {
       const text = await readFile(file, "utf8").catch(() => "");
       if (text.trim() === "") continue;
+      if (file !== record.stdoutFile && !(await isOwnResult(record, file))) continue;
       let env: unknown;
       try {
         env = JSON.parse(text);
@@ -464,6 +496,64 @@ export class RunRegistry {
     this.saving.set(record.id, next);
     return next;
   }
+}
+
+/** A file as it is now, to tell later whether it was written since; "" when there is none. */
+async function stamp(file: string): Promise<string> {
+  return stat(file)
+    .then((s) => `${s.ino} ${s.size} ${s.mtimeMs}`)
+    .catch(() => "");
+}
+
+/**
+ * Whether the result.json in a run's output folder is the run's own: not
+ * the one that was there before it. A record with nothing to compare it to
+ * (an earlier version's, or a folder known only later) goes by the time.
+ */
+async function isOwnResult(record: RunRecord, file: string): Promise<boolean> {
+  if (record.resultBefore !== undefined) return (await stamp(file)) !== record.resultBefore;
+  const written = await stat(file).then(
+    (s) => s.mtimeMs,
+    () => 0,
+  );
+  return written >= Date.parse(record.startedAt) - 2000;
+}
+
+/**
+ * Who holds a run's process id: the run, nobody (no process, or one that
+ * started later and was given the id), or somebody nothing here can tell
+ * from the run.
+ */
+async function holderOf(record: RunRecord): Promise<"the run" | "nobody" | "unknown"> {
+  if (!record.pid || !alive(record.pid)) return "nobody";
+  const now = await processStart(record.pid);
+  if (record.pidStart === undefined || now === undefined)
+    return alive(record.pid) ? "unknown" : "nobody";
+  return now === record.pidStart ? "the run" : "nobody";
+}
+
+/**
+ * Hands each complete line written to file to onLine, as it is written.
+ * Returns a function that reads what is left and stops.
+ */
+function followLines(file: string, onLine: (line: string) => void): () => void {
+  const fd = openSync(file, "r");
+  const chunk = Buffer.alloc(64 << 10);
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  const read = () => {
+    for (let n; (n = readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
+      const lines = (pending + decoder.write(chunk.subarray(0, n))).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) if (line.trim()) onLine(line);
+    }
+  };
+  const timer = setInterval(read, FOLLOW_MS);
+  return () => {
+    clearInterval(timer);
+    read();
+    closeSync(fd);
+  };
 }
 
 /** Whether a process id answers; one that is another user's answers too. */
